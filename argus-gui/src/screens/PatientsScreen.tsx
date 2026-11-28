@@ -45,7 +45,13 @@ function ScreeningRow({ record }: { record: ScreeningHistoryRecord }) {
 }
 
 
-export default function PatientsScreen() {
+type PatientsScreenProps = {
+  onStartScreening: (patient: PatientOption) => void;
+};
+
+export default function PatientsScreen({
+  onStartScreening,
+}: PatientsScreenProps) {
   const { accessToken } = useAuth();
   const [patients, setPatients] = useState<PatientOption[]>([]);
   const [search, setSearch] = useState("");
@@ -145,6 +151,22 @@ export default function PatientsScreen() {
                 <View style={styles.profileAvatar}><Text style={styles.profileAvatarText}>{initials(profile.username)}</Text></View>
                 <View style={styles.profileIdentity}><Text style={styles.profileEyebrow}>PATIENT PROFILE</Text><Text style={styles.profileName}>{profile.username}</Text><Text style={styles.profileEmail}>{profile.email || "No email listed"}</Text></View>
               </View>
+              <Pressable
+                onPress={() => onStartScreening(selected)}
+                style={({ pressed }) => ({
+                  alignSelf: "flex-start",
+                  backgroundColor: colors.primary,
+                  paddingHorizontal: 18,
+                  paddingVertical: 12,
+                  borderRadius: radii.md,
+                  marginTop: spacing.md,
+                  opacity: pressed ? 0.82 : 1,
+                })}
+              >
+                <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>
+                  Start Screening  →
+                </Text>
+              </Pressable>
               <View style={styles.metricsRow}>
                 <View style={styles.metricCard}><Text style={styles.metricValue}>{records.length}</Text><Text style={styles.metricLabel}>YOUR SCREENINGS</Text></View>
                 <View style={styles.metricCard}><Text style={[styles.metricValue, followUps > 0 && styles.metricValueAlert]}>{followUps}</Text><Text style={styles.metricLabel}>FOLLOW-UP FLAGS</Text></View>
