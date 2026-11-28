@@ -16,6 +16,7 @@ import {
 } from "@react-navigation/native-stack";
 
 import { useAuth } from "../context/AuthContext";
+import type { PatientOption } from "../graphql/predict";
 
 import ScreeningScreen from "../screens/ScreeningScreen";
 import ScreeningHistoryScreen from "../screens/ScreeningHistoryScreen";
@@ -472,14 +473,25 @@ function ClinicianShell({
   const [activeSection, setActiveSection] =
     useState<"Home" | "Screening" | "History" | "Patients">("Home");
 
+  // This state is used to pass the selected patient to the ScreeningScreen when navigating from the OverviewScreen. 
+  // It allows the clinician to select a patient and then go directly to the screening for that patient.
+  const [screeningPatient, setScreeningPatient] =
+    useState<PatientOption | null>(null);
+
   const goHome = () => {
     setActiveSection("Home");
   };
 
   const goScreening = () => {
     if (user.role === "CLINICIAN") {
+      setScreeningPatient(null);
       setActiveSection("Screening");
     }
+  };
+
+  const startScreeningForPatient = (patient: PatientOption) => {
+    setScreeningPatient(patient);
+    setActiveSection("Screening");
   };
 
   const goHistory = () => {
@@ -510,11 +522,11 @@ function ClinicianShell({
 
         <View style={styles.contentArea}>
           {activeSection === "Screening" && user.role === "CLINICIAN" ? (
-            <ScreeningScreen />
+            <ScreeningScreen initialPatient={screeningPatient} />
           ) : activeSection === "History" ? (
             <ScreeningHistoryScreen />
           ) : activeSection === "Patients" ? (
-            <PatientsScreen />
+            <PatientsScreen onStartScreening={startScreeningForPatient} />
           ) : (
             <OverviewScreen onOpenScreening={goScreening} onOpenHistory={goHistory} />
           )}
