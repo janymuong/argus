@@ -70,8 +70,13 @@ export default function ScreeningScreen({
   const [loading, setLoading] = useState(false);
   const [eye, setEye] = useState<EyeSelection>("Right");
   const [analysisStage, setAnalysisStage] = useState(0);
-  const [patients, setPatients] = useState<PatientOption[]>([]);
-  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
+  const [patients, setPatients] = useState<PatientOption[]>(
+    initialPatient ? [initialPatient] : [],
+  );
+
+  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(
+    initialPatient?.id ?? null,
+  );
   const [patientSearch, setPatientSearch] = useState("");
   const [patientsLoading, setPatientsLoading] = useState(false);
   const [patientsError, setPatientsError] = useState<string | null>(null);
