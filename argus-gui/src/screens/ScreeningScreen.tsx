@@ -53,7 +53,13 @@ const analysisStages = [
   },
 ];
 
-export default function ScreeningScreen() {
+type ScreeningScreenProps = {
+  initialPatient?: PatientOption | null;
+};
+
+export default function ScreeningScreen({
+  initialPatient = null,
+}: ScreeningScreenProps) {
   const { user, accessToken } = useAuth();
   const { width } = useWindowDimensions();
 
