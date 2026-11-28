@@ -95,7 +95,16 @@ export default function ScreeningScreen({
       setPatientsError(null);
       try {
         const loadedPatients = await fetchPatients(accessToken);
-        if (active) setPatients(loadedPatients);
+        if (active) {
+          setPatients(
+            initialPatient &&
+              !loadedPatients.some(
+                (patient) => patient.id === initialPatient.id,
+              )
+              ? [initialPatient, ...loadedPatients]
+              : loadedPatients,
+          );
+        }
       } catch (error: any) {
         if (active) setPatientsError(error?.message ?? "Could not load patients.");
       } finally {
