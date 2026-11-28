@@ -114,7 +114,23 @@ export default function ScreeningScreen({
 
     loadPatients();
     return () => { active = false; };
-  }, [accessToken, user?.role]);
+  }, [accessToken, user?.role, initialPatient]);
+
+  useEffect(() => {
+    if (!initialPatient) return;
+
+    setSelectedPatientId(initialPatient.id);
+
+    setPatients((current) =>
+      current.some((patient) => patient.id === initialPatient.id)
+        ? current
+        : [initialPatient, ...current],
+    );
+
+    setPatientSearch("");
+    setImageUri(null);
+    setResult(null);
+  }, [initialPatient]);
 
   const filteredPatients = patients.filter((patient) => {
     const search = patientSearch.trim().toLowerCase();
