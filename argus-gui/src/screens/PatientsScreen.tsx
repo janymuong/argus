@@ -10,51 +10,76 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { fetchPatients, PatientOption } from "../graphql/predict";
 import { fetchPatientProfile, PatientProfile } from "../graphql/patients";
-import { ScreeningHistoryRecord } from "../graphql/history";
+import { fetchScreeningHistory, ScreeningHistoryRecord } from "../graphql/history";
 import { colors, radii, spacing } from "../theme/tokens";
 import { styles } from "./PatientsScreen.styles";
 
+type StatusFilter = "all" | "pending" | "reviewed";
+type SeverityFilter = "all" | "no-dr" | "mild" | "moderate" | "severe";
+type DateFilter = "all" | "7-days" | "30-days";
+type PatientRow = {
+  patient: PatientOption;
+  latest: ScreeningHistoryRecord | null;
+};
 
 function initials(username: string) {
   return username.split(/[._-]/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "P";
 }
-
 function formatDate(value?: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
-function pct(value: number) { return `${(value * 100).toFixed(1)}%`; }
-function resultLabel(value: string) { return value.replace(/[_-]/g, " ").replace(/\b\w/g, c => c.toUpperCase()); }
+function resultLabel(value: string) {
+  return value.replace(/[_-]/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+function severityOf(value?: string | null): "no-dr" | "mild" | "moderate" | "severe" | "unknown" {
+  const label = (value || "").toLowerCase().replace(/[_-]/g, " ");
+  if (!label) return "unknown";
+  if (label.includes("proliferative") || label.includes("severe")) return "severe";
+  if (label.includes("moderate")) return "moderate";
+  if (label.includes("mild")) return "mild";
+  if (label.includes("no dr") || label.includes("no diabetic") || label === "normal" || label.includes("no retinopathy")) return "no-dr";
+  return "unknown";
+}
+function severityLabel(value?: string | null) {
+  const severity = severityOf(value);
+  if (severity === "no-dr") return "No DR";
+  if (severity === "mild") return "Mild DR";
+  if (severity === "moderate") return "Moderate DR";
+  if (severity === "severe") return "Severe DR";
+  return value ? resultLabel(value) : "Not screened";
+}
+function isWithinDays(value: string, days: number) {
+  const date = new Date(value).getTime();
+  return Number.isFinite(date) && date >= Date.now() - days * 24 * 60 * 60 * 1000;
+}
 
-function ScreeningRow({ record }: { record: ScreeningHistoryRecord }) {
-  const attention = record.followUpRequired;
+function FilterChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <View style={styles.screeningRow}>
-      <View style={styles.rowDate}><Text style={styles.dateText}>{formatDate(record.createdAt)}</Text></View>
-      <View style={styles.rowResult}>
-        <Text style={styles.resultText}>{resultLabel(record.predictedClass)}</Text>
-        <Text style={styles.confidenceText}>{pct(record.confidence)} confidence</Text>
-      </View>
-      <View style={[styles.followUpBadge, attention ? styles.followUpNeeded : styles.followUpNone]}>
-        <Text style={[styles.followUpText, attention ? styles.followUpTextNeeded : styles.followUpTextNone]}>{attention ? "Follow-up" : "No follow-up"}</Text>
-      </View>
-      <View style={styles.reviewIndicator}><Text style={styles.reviewText}>{record.isReviewed ? "Reviewed" : "Pending review"}</Text></View>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.filterChip, active && styles.filterChipActive, pressed && styles.pressed]}>
+      <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Metric({ label, value, tone = "default" }: { label: string; value: number; tone?: "default" | "teal" | "warning" | "danger" }) {
+  return (
+    <View style={styles.metricCard}>
+      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={[styles.metricValue, tone === "teal" && styles.metricTeal, tone === "warning" && styles.metricWarning, tone === "danger" && styles.metricDanger]}>{value}</Text>
     </View>
   );
 }
 
-
-type PatientsScreenProps = {
-  onStartScreening: (patient: PatientOption) => void;
-};
-
-export default function PatientsScreen({
-  onStartScreening,
-}: PatientsScreenProps) {
+export default function PatientsScreen({ onStartScreening }: { onStartScreening: (patient: PatientOption) => void }) {
   const { accessToken } = useAuth();
   const [patients, setPatients] = useState<PatientOption[]>([]);
+  const [history, setHistory] = useState<ScreeningHistoryRecord[]>([]);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [selected, setSelected] = useState<PatientOption | null>(null);
   const [profile, setProfile] = useState<PatientProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,131 +87,186 @@ export default function PatientsScreen({
   const [error, setError] = useState("");
   const [profileError, setProfileError] = useState("");
 
-  const loadPatients = useCallback(async () => {
-    if (!accessToken) { setError("Please sign in again to access patients."); setLoading(false); return; }
+  const loadDirectory = useCallback(async () => {
+    if (!accessToken) {
+      setError("Please sign in again to access patients.");
+      setLoading(false);
+      return;
+    }
     try {
       setError("");
-      const data = await fetchPatients(accessToken, search);
-      setPatients(data);
+      const [patientData, historyData] = await Promise.all([
+        fetchPatients(accessToken),
+        fetchScreeningHistory(accessToken),
+      ]);
+      setPatients(patientData);
+      setHistory(historyData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load patients.");
-    } finally { setLoading(false); }
-  }, [accessToken, search]);
+      setError(err instanceof Error ? err.message : "Unable to load the patient directory.");
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken]);
 
-  useEffect(() => { setLoading(true); const timer = setTimeout(() => void loadPatients(), search.trim() ? 250 : 0); return () => clearTimeout(timer); }, [loadPatients]);
+  useEffect(() => {
+    setLoading(true);
+    void loadDirectory();
+  }, [loadDirectory]);
+
+  const latestByPatient = useMemo(() => {
+    const latest = new Map<string, ScreeningHistoryRecord>();
+    for (const record of history) {
+      const key = record.patientUsername.toLowerCase();
+      const current = latest.get(key);
+      if (!current || new Date(record.createdAt).getTime() > new Date(current.createdAt).getTime()) latest.set(key, record);
+    }
+    return latest;
+  }, [history]);
+
+  const rows = useMemo<PatientRow[]>(() => {
+    const needle = search.trim().toLowerCase();
+    return patients
+      .map(patient => ({ patient, latest: latestByPatient.get(patient.username.toLowerCase()) ?? null }))
+      .filter(({ patient, latest }) => {
+        if (needle && !`${patient.username} ${patient.email} ${patient.id}`.toLowerCase().includes(needle)) return false;
+        if (statusFilter === "pending" && (!latest || latest.isReviewed)) return false;
+        if (statusFilter === "reviewed" && (!latest || !latest.isReviewed)) return false;
+        if (severityFilter !== "all" && severityOf(latest?.predictedClass) !== severityFilter) return false;
+        if (dateFilter === "7-days" && (!latest || !isWithinDays(latest.createdAt, 7))) return false;
+        if (dateFilter === "30-days" && (!latest || !isWithinDays(latest.createdAt, 30))) return false;
+        return true;
+      })
+      .sort((a, b) => a.patient.username.localeCompare(b.patient.username));
+  }, [patients, latestByPatient, search, statusFilter, severityFilter, dateFilter]);
+
+  const latestRecords = useMemo(() => Array.from(latestByPatient.values()), [latestByPatient]);
+  const screenedThisWeek = useMemo(() => latestRecords.filter(record => isWithinDays(record.createdAt, 7)).length, [latestRecords]);
+  const pendingReview = useMemo(() => history.filter(record => !record.isReviewed).length, [history]);
+  const severeCount = useMemo(() => latestRecords.filter(record => severityOf(record.predictedClass) === "severe").length, [latestRecords]);
 
   const openPatient = async (patient: PatientOption) => {
-    setSelected(patient); setProfile(null); setProfileError("");
+    setSelected(patient);
+    setProfile(null);
+    setProfileError("");
     if (!accessToken) return;
     setProfileLoading(true);
-    try { const result = await fetchPatientProfile(accessToken, patient.id); setProfile(result); }
-    catch (err) { setProfileError(err instanceof Error ? err.message : "Unable to load patient profile."); }
-    finally { setProfileLoading(false); }
+    try {
+      const result = await fetchPatientProfile(accessToken, patient.id);
+      setProfile(result);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Unable to load patient profile.");
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
-  const records = profile?.screeningRecords ?? [];
-  const followUps = useMemo(() => records.filter(r => r.followUpRequired).length, [records]);
+  const cycleStatus = () => setStatusFilter(value => value === "all" ? "pending" : value === "pending" ? "reviewed" : "all");
+  const cycleSeverity = () => setSeverityFilter(value => value === "all" ? "no-dr" : value === "no-dr" ? "mild" : value === "mild" ? "moderate" : value === "moderate" ? "severe" : "all");
+  const cycleDate = () => setDateFilter(value => value === "all" ? "7-days" : value === "7-days" ? "30-days" : "all");
+
+  const profileRecords = profile?.screeningRecords ?? [];
+  const profileFollowUps = profileRecords.filter(record => record.followUpRequired).length;
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={styles.eyebrow}>CLINICAL WORKSPACE</Text>
-          <Text style={styles.title}>Patients</Text>
-          <Text style={styles.subtitle}>Browse patient accounts and review your screening history for each patient.</Text>
+          <Text style={styles.title}>Patient directory</Text>
+          <Text style={styles.subtitle}>Search patient accounts and review screening outcomes and follow-up status.</Text>
         </View>
-        <Pressable onPress={() => { setLoading(true); void loadPatients(); }} style={({ pressed }) => [styles.refreshButton, pressed && styles.refreshPressed]}>
+        <Pressable onPress={() => { setLoading(true); void loadDirectory(); }} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed]}>
           <Text style={styles.refreshLabel}>↻ Refresh</Text>
         </Pressable>
       </View>
 
+      <View style={styles.metricsRow}>
+        <Metric label="TOTAL PATIENTS" value={patients.length} />
+        <Metric label="SCREENED THIS WEEK" value={screenedThisWeek} tone="teal" />
+        <Metric label="PENDING REVIEW" value={pendingReview} tone="warning" />
+        <Metric label="SEVERE OR WORSE" value={severeCount} tone="danger" />
+      </View>
 
-      <View style={styles.workspace}>
-        <View style={styles.directoryPanel}>
-          <View style={styles.directoryHeader}>
-            <Text style={styles.directoryTitle}>Patient directory</Text>
-            <Text style={styles.directoryCount}>{patients.length}{search.trim() ? " results" : " patients"}</Text>
-          </View>
-          <View style={styles.searchBox}>
-            <Text style={styles.searchGlyph}>⌕</Text>
-            <TextInput value={search} onChangeText={setSearch} placeholder="Search name or email" placeholderTextColor={colors.textSecondary} style={styles.searchInput} autoCapitalize="none" autoCorrect={false} />
-            {search.length > 0 && <Pressable onPress={() => setSearch("")} hitSlop={8}><Text style={styles.clearSearch}>×</Text></Pressable>}
-          </View>
-          {loading ? (
-            <View style={styles.directoryState}><ActivityIndicator color={colors.primary} /><Text style={styles.stateText}>Loading patient directory…</Text></View>
-          ) : error ? (
-            <View style={styles.directoryState}><Text style={styles.errorTitle}>Directory unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable onPress={() => { setLoading(true); void loadPatients(); }}><Text style={styles.retryText}>Try again</Text></Pressable></View>
-          ) : patients.length === 0 ? (
-            <View style={styles.directoryState}><Text style={styles.emptyGlyph}>♙</Text><Text style={styles.emptyTitle}>{search.trim() ? "No matching patients" : "No patient accounts"}</Text><Text style={styles.stateText}>{search.trim() ? "Try a different username or email." : "Active patient accounts will appear here."}</Text></View>
-          ) : (
-            <View style={styles.patientList}>
-              {patients.map(patient => {
-                const active = selected?.id === patient.id;
-                return <Pressable key={patient.id} onPress={() => void openPatient(patient)} style={({ pressed }) => [styles.patientItem, active && styles.patientItemActive, pressed && styles.patientItemPressed]}>
-                  <View style={[styles.patientAvatar, active && styles.patientAvatarActive]}><Text style={styles.avatarText}>{initials(patient.username)}</Text></View>
-                  <View style={styles.patientItemCopy}><Text style={[styles.patientName, active && styles.patientNameActive]} numberOfLines={1}>{patient.username}</Text><Text style={styles.patientEmail} numberOfLines={1}>{patient.email || "No email listed"}</Text></View>
-                  <Text style={styles.chevron}>›</Text>
-                </Pressable>;
+      <View style={styles.toolbar}>
+        <View style={styles.searchBox}>
+          <Text style={styles.searchGlyph}>⌕</Text>
+          <TextInput value={search} onChangeText={setSearch} placeholder="Search patients by name or ID" placeholderTextColor={colors.textSecondary} style={styles.searchInput} autoCapitalize="none" autoCorrect={false} />
+          {search.length > 0 && <Pressable onPress={() => setSearch("")} hitSlop={8}><Text style={styles.clearSearch}>×</Text></Pressable>}
+        </View>
+        <FilterChip label={`Status: ${statusFilter === "all" ? "All" : statusFilter === "pending" ? "Pending" : "Reviewed"}`} active={statusFilter !== "all"} onPress={cycleStatus} />
+        <FilterChip label={`Severity: ${severityFilter === "all" ? "All" : severityFilter === "no-dr" ? "No DR" : severityFilter}`} active={severityFilter !== "all"} onPress={cycleSeverity} />
+        <FilterChip label={`Date: ${dateFilter === "all" ? "All time" : dateFilter === "7-days" ? "7 days" : "30 days"}`} active={dateFilter !== "all"} onPress={cycleDate} />
+        {(statusFilter !== "all" || severityFilter !== "all" || dateFilter !== "all" || search.length > 0) && (
+          <Pressable onPress={() => { setSearch(""); setStatusFilter("all"); setSeverityFilter("all"); setDateFilter("all"); }} style={styles.clearFilters}><Text style={styles.clearFiltersText}>Clear</Text></Pressable>
+        )}
+      </View>
+
+      <View style={styles.directoryPanel}>
+        <View style={styles.directoryHeader}>
+          <View><Text style={styles.directoryTitle}>Patients</Text><Text style={styles.directorySubtitle}>{rows.length} of {patients.length} patient accounts</Text></View>
+          <Text style={styles.directoryMeta}>LATEST SCREENING STATUS</Text>
+        </View>
+        {loading ? (
+          <View style={styles.state}><ActivityIndicator color={colors.primary} /><Text style={styles.stateText}>Loading patient directory…</Text></View>
+        ) : error ? (
+          <View style={styles.state}><Text style={styles.errorTitle}>Directory unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable onPress={() => { setLoading(true); void loadDirectory(); }}><Text style={styles.retryText}>Try again</Text></Pressable></View>
+        ) : rows.length === 0 ? (
+          <View style={styles.state}><Text style={styles.emptyTitle}>{search || statusFilter !== "all" || severityFilter !== "all" || dateFilter !== "all" ? "No matching patients" : "No patient accounts"}</Text><Text style={styles.stateText}>Try changing your search or clearing the filters.</Text></View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator>
+            <View style={styles.table}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.columnHeading, styles.patientColumn]}>PATIENT</Text>
+                <Text style={[styles.columnHeading, styles.emailColumn]}>EMAIL</Text>
+                <Text style={[styles.columnHeading, styles.dateColumn]}>LAST SCREENED</Text>
+                <Text style={[styles.columnHeading, styles.severityColumn]}>SEVERITY</Text>
+                <Text style={[styles.columnHeading, styles.statusColumn]}>REVIEW</Text>
+                <Text style={[styles.columnHeading, styles.actionsColumn]}>ACTIONS</Text>
+              </View>
+              {rows.map(({ patient, latest }) => {
+                const selectedRow = selected?.id === patient.id;
+                const severity = severityOf(latest?.predictedClass);
+                return (
+                  <View key={patient.id} style={[styles.tableRow, selectedRow && styles.tableRowSelected]}>
+                    <Pressable onPress={() => void openPatient(patient)} style={[styles.patientCell, styles.patientColumn]}>
+                      <View style={styles.avatar}><Text style={styles.avatarText}>{initials(patient.username)}</Text></View>
+                      <View style={styles.patientIdentity}><Text numberOfLines={1} style={styles.patientName}>{patient.username}</Text><Text numberOfLines={1} style={styles.patientId}>ID · {patient.id.slice(0, 8)}</Text></View>
+                    </Pressable>
+                    <Text numberOfLines={1} style={[styles.cellText, styles.emailColumn]}>{patient.email || "—"}</Text>
+                    <Text style={[styles.cellText, styles.dateColumn]}>{formatDate(latest?.createdAt)}</Text>
+                    <View style={[styles.severityColumn, styles.centerCell]}><View style={[styles.severityBadge, severity === "no-dr" ? styles.badgeGood : severity === "mild" ? styles.badgeMild : severity === "moderate" ? styles.badgeModerate : severity === "severe" ? styles.badgeSevere : styles.badgeNeutral]}><Text style={[styles.severityText, severity === "no-dr" ? styles.textGood : severity === "mild" ? styles.textMild : severity === "moderate" ? styles.textModerate : severity === "severe" ? styles.textSevere : styles.textNeutral]}>{severityLabel(latest?.predictedClass)}</Text></View></View>
+                    <View style={[styles.statusColumn, styles.centerCell]}><Text style={[styles.reviewStatus, latest ? latest.isReviewed ? styles.reviewed : styles.pending : styles.notScreened]}>{latest ? latest.isReviewed ? "Reviewed" : "Pending" : "—"}</Text></View>
+                    <View style={[styles.actionsColumn, styles.actionCell]}>
+                      <Pressable onPress={() => void openPatient(patient)} style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}><Text style={styles.actionText}>View history</Text></Pressable>
+                      <Pressable onPress={() => onStartScreening(patient)} style={({ pressed }) => [styles.actionButtonPrimary, pressed && styles.pressed]}><Text style={styles.actionPrimaryText}>New screening</Text></Pressable>
+                    </View>
+                  </View>
+                );
               })}
             </View>
-          )}
-        </View>
-
-        <View style={styles.profilePanel}>
-          {!selected ? (
-            <View style={styles.profileEmpty}>
-              <View style={styles.emptyIconCircle}><Text style={styles.emptyIcon}>♙</Text></View>
-              <Text style={styles.emptyTitle}>Select a patient</Text>
-              <Text style={styles.stateText}>Choose a patient from the directory to see their profile and screenings performed by you.</Text>
-            </View>
-          ) : profileLoading ? (
-            <View style={styles.profileEmpty}><ActivityIndicator color={colors.primary} /><Text style={styles.stateText}>Loading patient profile…</Text></View>
-          ) : profileError ? (
-            <View style={styles.profileEmpty}><Text style={styles.errorTitle}>Profile unavailable</Text><Text style={styles.stateText}>{profileError}</Text><Pressable onPress={() => void openPatient(selected)}><Text style={styles.retryText}>Retry</Text></Pressable></View>
-          ) : !profile ? (
-            <View style={styles.profileEmpty}><Text style={styles.emptyTitle}>Patient not found</Text><Text style={styles.stateText}>This patient profile may no longer be available.</Text></View>
-          ) : (
-            <View style={styles.profileContent}>
-              <View style={styles.profileTop}>
-                <View style={styles.profileAvatar}><Text style={styles.profileAvatarText}>{initials(profile.username)}</Text></View>
-                <View style={styles.profileIdentity}><Text style={styles.profileEyebrow}>PATIENT PROFILE</Text><Text style={styles.profileName}>{profile.username}</Text><Text style={styles.profileEmail}>{profile.email || "No email listed"}</Text></View>
-              </View>
-              <Pressable
-                onPress={() => onStartScreening(selected)}
-                style={({ pressed }) => ({
-                  alignSelf: "flex-start",
-                  backgroundColor: colors.primary,
-                  paddingHorizontal: 18,
-                  paddingVertical: 12,
-                  borderRadius: radii.md,
-                  marginTop: spacing.md,
-                  opacity: pressed ? 0.82 : 1,
-                })}
-              >
-                <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>
-                  Start Screening  →
-                </Text>
-              </Pressable>
-              <View style={styles.metricsRow}>
-                <View style={styles.metricCard}><Text style={styles.metricValue}>{records.length}</Text><Text style={styles.metricLabel}>YOUR SCREENINGS</Text></View>
-                <View style={styles.metricCard}><Text style={[styles.metricValue, followUps > 0 && styles.metricValueAlert]}>{followUps}</Text><Text style={styles.metricLabel}>FOLLOW-UP FLAGS</Text></View>
-              </View>
-              <View style={styles.screeningSection}>
-                <View style={styles.screeningHeader}><Text style={styles.sectionTitle}>Screening history</Text><Text style={styles.sectionMeta}>Clinician-specific</Text></View>
-                {records.length === 0 ? (
-                  <View style={styles.noRecords}><Text style={styles.noRecordsTitle}>No screenings yet</Text><Text style={styles.stateText}>Screenings you perform for this patient will be listed here.</Text></View>
-                ) : (
-                  <View>
-                    <View style={styles.screeningTableHeader}><Text style={styles.tableHeaderDate}>DATE</Text><Text style={styles.tableHeaderResult}>RESULT</Text><Text style={styles.tableHeaderFollow}>STATUS</Text><Text style={styles.tableHeaderReview}>REVIEW</Text></View>
-                    {records.map(record => <ScreeningRow key={record.id} record={record} />)}
-                  </View>
-                )}
-              </View>
-              <View style={styles.scopeNote}><Text style={styles.scopeNoteText}>Showing screening records performed by your clinician account only.</Text></View>
-            </View>
-          )}
-        </View>
+          </ScrollView>
+        )}
       </View>
+
+      {selected && (
+        <View style={styles.profilePanel}>
+          <View style={styles.profileHeading}>
+            <View style={styles.profileIdentity}>
+              <Text style={styles.profileEyebrow}>PATIENT PROFILE</Text>
+              <Text style={styles.profileName}>{selected.username}</Text>
+              <Text style={styles.profileEmail}>{selected.email || "No email listed"}</Text>
+            </View>
+            <Pressable onPress={() => { setSelected(null); setProfile(null); }} hitSlop={10}><Text style={styles.closeProfile}>Close ×</Text></Pressable>
+          </View>
+          {profileLoading ? <View style={styles.profileState}><ActivityIndicator color={colors.primary} /><Text style={styles.stateText}>Loading screening history…</Text></View> : profileError ? <View style={styles.profileState}><Text style={styles.errorTitle}>Profile unavailable</Text><Text style={styles.stateText}>{profileError}</Text><Pressable onPress={() => void openPatient(selected)}><Text style={styles.retryText}>Retry</Text></Pressable></View> : profile ? (
+            <>
+              <View style={styles.profileMetrics}><View style={styles.profileMetric}><Text style={styles.profileMetricValue}>{profileRecords.length}</Text><Text style={styles.profileMetricLabel}>SCREENINGS</Text></View><View style={styles.profileMetric}><Text style={[styles.profileMetricValue, profileFollowUps > 0 && styles.metricWarning]}>{profileFollowUps}</Text><Text style={styles.profileMetricLabel}>FOLLOW-UP FLAGS</Text></View><Pressable onPress={() => onStartScreening(selected)} style={styles.profileStartButton}><Text style={styles.profileStartText}>Start screening →</Text></Pressable></View>
+              {profileRecords.length === 0 ? <Text style={styles.stateText}>No screening records are available for this patient yet.</Text> : profileRecords.map(record => <View key={record.id} style={styles.historyRow}><View style={styles.historyMain}><Text style={styles.historyResult}>{resultLabel(record.predictedClass)}</Text><Text style={styles.historyDate}>{formatDate(record.createdAt)} · {(record.confidence * 100).toFixed(1)}% confidence</Text></View><Text style={[styles.historyReview, record.isReviewed ? styles.reviewed : styles.pending]}>{record.isReviewed ? "Reviewed" : "Pending"}</Text><Text style={styles.historyFollow}>{record.followUpRequired ? "Follow-up required" : "No follow-up"}</Text></View>)}
+            </>
+          ) : <Text style={styles.stateText}>This patient profile is not available.</Text>}
+        </View>
+      )}
+      <Text style={styles.scopeNote}>Screening and review indicators reflect records available to your clinician account.</Text>
     </ScrollView>
   );
 }
