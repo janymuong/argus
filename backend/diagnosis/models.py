@@ -2,7 +2,47 @@ from django.conf import settings
 from django.db import models
 
 
+class ScreeningSession(models.Model):
+    """One patient/clinician encounter that may contain either or both eyes."""
+
+    patient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="screening_sessions",
+    )
+    clinician = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="conducted_screening_sessions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Screening session #{self.pk} for {self.patient.username}"
+
+
 class ScreeningRecord(models.Model):
+    class EyeSide(models.TextChoices):
+        RIGHT = "OD", "Right eye (OD)"
+        LEFT = "OS", "Left eye (OS)"
+        UNSPECIFIED = "UNSPECIFIED", "Not specified (legacy)"
+
+    session = models.ForeignKey(
+        ScreeningSession,
+        on_delete=models.PROTECT,
+        related_name="eye_records",
+        null=True,
+        blank=True,
+    )
+    eye_side = models.CharField(
+        max_length=16,
+        choices=EyeSide.choices,
+        default=EyeSide.UNSPECIFIED,
+    )
+
     patient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -48,6 +88,13 @@ class ScreeningRecord(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Screening record"
         verbose_name_plural = "Screening records"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "eye_side"],
+                condition=models.Q(eye_side__in=["OD", "OS"]),
+                name="unique_eye_per_screening_session",
+            ),
+        ]
 
     @property
     def is_reviewed(self):

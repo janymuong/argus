@@ -19,7 +19,7 @@ from PIL import Image, UnidentifiedImageError
 from django.utils import timezone
 
 from diagnosis.inference import get_model
-from diagnosis.models import ScreeningRecord
+from diagnosis.models import ScreeningRecord, ScreeningSession
 
 
 User = get_user_model()
@@ -72,6 +72,8 @@ class ClassProbability:
 @strawberry.type
 class ScreeningRecordType:
     id: strawberry.ID
+    session_id: Optional[strawberry.ID]
+    eye_side: str
     patient_username: str
     clinician_username: str
     predicted_class: str
@@ -101,6 +103,8 @@ class ScreeningReviewPayload:
 @strawberry.type
 class PredictionResult:
     screening_record_id: strawberry.ID
+    session_id: strawberry.ID
+    eye_side: str
     predicted_class: str
     confidence: float
     all_probabilities: List[ClassProbability]
@@ -148,6 +152,8 @@ def authenticated_user(info: Info):
 def to_screening_record_type(record: ScreeningRecord) -> ScreeningRecordType:
     return ScreeningRecordType(
         id=strawberry.ID(str(record.pk)),
+        session_id=(strawberry.ID(str(record.session_id)) if record.session_id else None),
+        eye_side=record.eye_side,
         patient_username=record.patient.username,
         clinician_username=record.clinician.username,
         predicted_class=record.predicted_class,
@@ -566,6 +572,8 @@ class Mutation:
         info: Info,
         image: Upload,
         patient_id: strawberry.ID,
+        eye_side: str = "UNSPECIFIED",
+        session_id: Optional[strawberry.ID] = None,
     ) -> PredictionResponse:
         clinician = authenticated_user(info)
 
@@ -609,9 +617,33 @@ class Mutation:
         predicted_class = str(result["predicted_class"])
         confidence = float(result["confidence"])
 
-        # Persist the prediction and its participants together.
+        normalized_eye = str(eye_side).upper().strip()
+        if normalized_eye not in {"OD", "OS", "UNSPECIFIED"}:
+            return PredictionError(message="Eye side must be OD (right) or OS (left).")
+
+        # The first eye creates the encounter; the other eye joins that same
+        # encounter. Ownership and patient association are checked server-side.
         with transaction.atomic():
+            if session_id is not None:
+                try:
+                    session = ScreeningSession.objects.select_for_update().get(
+                        pk=int(session_id), patient=patient, clinician=clinician
+                    )
+                except (ScreeningSession.DoesNotExist, TypeError, ValueError):
+                    return PredictionError(message="This screening session is invalid or no longer available.")
+                if normalized_eye == "UNSPECIFIED":
+                    return PredictionError(message="Select right (OD) or left (OS) eye for this screening.")
+                if session.eye_records.filter(eye_side=normalized_eye).exists():
+                    return PredictionError(message="This eye already has a result in the current screening session.")
+            else:
+                session = ScreeningSession.objects.create(
+                    patient=patient,
+                    clinician=clinician,
+                )
+
             record = ScreeningRecord.objects.create(
+                session=session,
+                eye_side=normalized_eye,
                 patient=patient,
                 clinician=clinician,
                 predicted_class=predicted_class,
@@ -621,6 +653,8 @@ class Mutation:
 
         return PredictionResult(
             screening_record_id=strawberry.ID(str(record.pk)),
+            session_id=strawberry.ID(str(session.pk)),
+            eye_side=record.eye_side,
             predicted_class=predicted_class,
             confidence=confidence,
             all_probabilities=[

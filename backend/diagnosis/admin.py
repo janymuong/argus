@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from .models import ScreeningRecord
+from .models import ScreeningRecord, ScreeningSession
+
+
+@admin.register(ScreeningSession)
+class ScreeningSessionAdmin(admin.ModelAdmin):
+    list_display = ("id", "patient", "clinician", "created_at")
+    search_fields = ("patient__username", "clinician__username")
+    list_select_related = ("patient", "clinician")
+    date_hierarchy = "created_at"
 
 
 @admin.register(ScreeningRecord)
@@ -9,6 +17,8 @@ class ScreeningRecordAdmin(admin.ModelAdmin):
         "id",
         "patient",
         "clinician",
+        "session",
+        "eye_side",
         "predicted_class",
         "confidence",
         "review_status",
@@ -53,6 +63,8 @@ class ScreeningRecordAdmin(admin.ModelAdmin):
                 "fields": (
                     "patient",
                     "clinician",
+                    "session",
+                    "eye_side",
                 )
             },
         ),
