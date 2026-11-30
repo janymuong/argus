@@ -226,21 +226,6 @@ function ClinicianSidebar({
 
       <View style={styles.sidebarSpacer} />
 
-      <View style={styles.systemCard}>
-        <View style={styles.systemHeader}>
-          <View style={styles.systemStatusDot} />
-
-          <Text style={styles.systemStatusText}>
-            SYSTEM READY
-          </Text>
-        </View>
-
-        <Text style={styles.systemDescription}>
-          Argus AI screening services are available for
-          clinician workflows.
-        </Text>
-      </View>
-
       <View style={styles.sidebarDivider} />
 
       <Pressable
@@ -332,20 +317,6 @@ function PatientSidebar({
       </View>
 
       <View style={styles.sidebarSpacer} />
-
-      <View style={styles.patientReadyCard}>
-        <View style={styles.systemHeader}>
-          <View style={styles.systemStatusDot} />
-
-          <Text style={styles.systemStatusText}>
-            PORTAL READY
-          </Text>
-        </View>
-
-        <Text style={styles.systemDescription}>
-          Your Argus patient portal is available.
-        </Text>
-      </View>
 
       <View style={styles.sidebarDivider} />
 
@@ -528,7 +499,7 @@ function ClinicianShell({
           ) : activeSection === "Patients" ? (
             <PatientsScreen onStartScreening={startScreeningForPatient} />
           ) : (
-            <OverviewScreen onOpenScreening={goScreening} onOpenHistory={goHistory} />
+            <OverviewScreen onOpenScreening={goScreening} onOpenHistory={goHistory} onOpenPatients={goPatients} />
           )}
         </View>
       </View>

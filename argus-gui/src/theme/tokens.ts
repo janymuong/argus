@@ -11,29 +11,29 @@
  */
 
 export const colors = {
-  // Brand / clinical primary
-  primary: "#2A9DA6",
-  primaryDark: "#0B252B",
-  accent: "#E8A23C",
+  // Restrained, natural clinical palette: ink, slate, and muted teal.
+  primary: "#648F92",
+  primaryDark: "#18292D",
+  accent: "#B89B69",
 
   // Surfaces
-  background: "#071317",
-  surface: "#0D1D22",
-  surfaceMuted: "#12272D",
+  background: "#10191C",
+  surface: "#182326",
+  surfaceMuted: "#202D30",
 
   // Text
-  textPrimary: "#E8F1F2",
-  textSecondary: "#8FA7AC",
+  textPrimary: "#E2E9E9",
+  textSecondary: "#9AA9AB",
   textOnPrimary: "#FFFFFF",
 
-  // Feedback
-  success: "#43B581",
-  successBg: "#102D27",
+  // Feedback colors are reserved for actual states, not decoration.
+  success: "#719B83",
+  successBg: "#202E29",
 
-  error: "#E56B6F",
-  errorBg: "#321A1D",
+  error: "#B87878",
+  errorBg: "#302324",
 
-  border: "#244148",
+  border: "#2C3A3D",
 };
 
 export const spacing = {

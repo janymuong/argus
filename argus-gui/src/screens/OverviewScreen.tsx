@@ -10,6 +10,7 @@ import { overviewStyles as styles } from "./OverviewScreen.styles";
 type OverviewScreenProps = {
   onOpenScreening?: () => void;
   onOpenHistory?: () => void;
+  onOpenPatients?: () => void;
 };
 
 function ScreeningIllustration() {
@@ -18,7 +19,7 @@ function ScreeningIllustration() {
       <Circle cx="32" cy="32" r="27" fill="#0B252B" stroke="#2A9DA6" strokeWidth="1.5" />
       <Circle cx="32" cy="32" r="17" fill="none" stroke="#2A9DA6" strokeWidth="1.5" opacity="0.8" />
       <Circle cx="32" cy="32" r="8" fill="#2A9DA6" opacity="0.25" />
-      <Circle cx="32" cy="32" r="3.5" fill="#E8A23C" />
+      <Circle cx="32" cy="32" r="3.5" fill="#B89B69" />
       <Path d="M32 8 V17 M32 47 V56 M8 32 H17 M47 32 H56" stroke="#8FA7AC" strokeWidth="1.5" strokeLinecap="round" />
     </Svg>
   );
@@ -29,8 +30,8 @@ function HistoryIllustration() {
     <Svg width={58} height={58} viewBox="0 0 58 58">
       <Rect x="10" y="9" width="38" height="42" rx="8" fill="#12272D" stroke="#2A9DA6" strokeWidth="1.4" />
       <Path d="M19 21 H39 M19 29 H39 M19 37 H33" stroke="#8FA7AC" strokeWidth="2" strokeLinecap="round" />
-      <Circle cx="42" cy="42" r="9" fill="#0B252B" stroke="#E8A23C" strokeWidth="1.5" />
-      <Path d="M42 37 V42 L46 44" stroke="#E8A23C" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <Circle cx="42" cy="42" r="9" fill="#0B252B" stroke="#B89B69" strokeWidth="1.5" />
+      <Path d="M42 37 V42 L46 44" stroke="#B89B69" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -48,6 +49,7 @@ function PatientIllustration() {
 export default function OverviewScreen({
   onOpenScreening,
   onOpenHistory,
+  onOpenPatients,
 }: OverviewScreenProps) {
   const { user } = useAuth();
 
@@ -67,10 +69,6 @@ export default function OverviewScreen({
               <Text style={styles.patientInfoItem}>• Your clinician captures or selects a retinal image.</Text>
               <Text style={styles.patientInfoItem}>• Argus analyzes the image for diabetic retinopathy severity.</Text>
               <Text style={styles.patientInfoItem}>• Your clinician reviews the output and discusses the result with you.</Text>
-            </View>
-            <View style={styles.patientStatus}>
-              <View style={styles.patientStatusDot} />
-              <Text style={styles.patientStatusText}>Argus is ready when your clinician is ready.</Text>
             </View>
             <View style={styles.disclaimerBox}>
               <Text style={styles.disclaimerText}>
@@ -144,26 +142,21 @@ export default function OverviewScreen({
             <Text style={styles.cardLink}>View screening history  →</Text>
           </Pressable>
 
-          <View style={[styles.secondaryToolCard, styles.disabledCard]}>
+          <Pressable
+            onPress={onOpenPatients}
+            style={({ pressed }) => [styles.secondaryToolCard, pressed && styles.cardPressed]}
+          >
             <View style={styles.cardTopRow}>
               <PatientIllustration />
-              <Text style={styles.comingSoonBadge}>IN DEVELOPMENT</Text>
+              <Text style={styles.availableBadge}>AVAILABLE</Text>
             </View>
             <Text style={styles.toolEyebrow}>PATIENT MANAGEMENT</Text>
             <Text style={styles.toolTitle}>Patients</Text>
             <Text style={styles.toolDescription}>
-              Patient directory and clinical workflow management will be available here.
+              Find a patient, open their profile, and continue screening from their record.
             </Text>
-          </View>
-        </View>
-
-        <View style={styles.statusCard}>
-          <View style={styles.statusIndicator}><View style={styles.statusDot} /></View>
-          <View style={styles.statusContent}>
-            <Text style={styles.statusTitle}>Argus screening workspace is ready</Text>
-            <Text style={styles.statusText}>The screening and clinical history workflows are available.</Text>
-          </View>
-          <View style={styles.statusBadge}><Text style={styles.statusBadgeText}>SYSTEM READY</Text></View>
+            <Text style={styles.cardLink}>Open patient directory  →</Text>
+          </Pressable>
         </View>
 
         <View style={styles.disclaimerBox}>

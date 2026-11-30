@@ -120,46 +120,6 @@ const styles = StyleSheet.create({
     sidebarSpacer: {
         flex: 1,
     },
-    systemCard: {
-        width: "100%",
-        backgroundColor: colors.primaryDark,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.border,
-        padding: spacing.md,
-        gap: spacing.sm,
-    },
-    patientReadyCard: {
-        width: "100%",
-        backgroundColor: colors.primaryDark,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.border,
-        padding: spacing.md,
-        gap: spacing.sm,
-    },
-    systemHeader: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: spacing.xs,
-    },
-    systemStatusDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: colors.success,
-    },
-    systemStatusText: {
-        color: colors.success,
-        fontSize: 8,
-        fontWeight: "700",
-        letterSpacing: 0.8,
-    },
-    systemDescription: {
-        color: colors.textSecondary,
-        fontSize: 10,
-        lineHeight: 15,
-    },
     signOutButton: {
         width: "100%",
         minHeight: 42,
