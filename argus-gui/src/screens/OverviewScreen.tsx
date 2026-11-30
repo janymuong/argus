@@ -6,6 +6,7 @@ import AppButton from "../components/AppButton";
 import Logo from "../components/Logo";
 import { useAuth } from "../context/AuthContext";
 import { overviewStyles as styles } from "./OverviewScreen.styles";
+import { colors } from "../theme/tokens";
 
 type OverviewScreenProps = {
   onOpenScreening?: () => void;
@@ -16,11 +17,11 @@ type OverviewScreenProps = {
 function ScreeningIllustration() {
   return (
     <Svg width={64} height={64} viewBox="0 0 64 64">
-      <Circle cx="32" cy="32" r="27" fill="#0B252B" stroke="#2A9DA6" strokeWidth="1.5" />
-      <Circle cx="32" cy="32" r="17" fill="none" stroke="#2A9DA6" strokeWidth="1.5" opacity="0.8" />
-      <Circle cx="32" cy="32" r="8" fill="#2A9DA6" opacity="0.25" />
-      <Circle cx="32" cy="32" r="3.5" fill="#B89B69" />
-      <Path d="M32 8 V17 M32 47 V56 M8 32 H17 M47 32 H56" stroke="#8FA7AC" strokeWidth="1.5" strokeLinecap="round" />
+      <Circle cx="32" cy="32" r="27" fill={colors.surfaceMuted} stroke={colors.primary} strokeWidth="1.5" />
+      <Circle cx="32" cy="32" r="17" fill="none" stroke={colors.primary} strokeWidth="1.5" opacity="0.8" />
+      <Circle cx="32" cy="32" r="8" fill={colors.primary} opacity="0.25" />
+      <Circle cx="32" cy="32" r="3.5" fill={colors.accent} />
+      <Path d="M32 8 V17 M32 47 V56 M8 32 H17 M47 32 H56" stroke={colors.textSecondary} strokeWidth="1.5" strokeLinecap="round" />
     </Svg>
   );
 }
@@ -28,10 +29,10 @@ function ScreeningIllustration() {
 function HistoryIllustration() {
   return (
     <Svg width={58} height={58} viewBox="0 0 58 58">
-      <Rect x="10" y="9" width="38" height="42" rx="8" fill="#12272D" stroke="#2A9DA6" strokeWidth="1.4" />
-      <Path d="M19 21 H39 M19 29 H39 M19 37 H33" stroke="#8FA7AC" strokeWidth="2" strokeLinecap="round" />
-      <Circle cx="42" cy="42" r="9" fill="#0B252B" stroke="#B89B69" strokeWidth="1.5" />
-      <Path d="M42 37 V42 L46 44" stroke="#B89B69" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <Rect x="10" y="9" width="38" height="42" rx="8" fill={colors.surfaceMuted} stroke={colors.primary} strokeWidth="1.4" />
+      <Path d="M19 21 H39 M19 29 H39 M19 37 H33" stroke={colors.textSecondary} strokeWidth="2" strokeLinecap="round" />
+      <Circle cx="42" cy="42" r="9" fill={colors.surface} stroke={colors.accent} strokeWidth="1.5" />
+      <Path d="M42 37 V42 L46 44" stroke={colors.accent} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -39,9 +40,9 @@ function HistoryIllustration() {
 function PatientIllustration() {
   return (
     <Svg width={58} height={58} viewBox="0 0 58 58">
-      <Circle cx="29" cy="19" r="9" fill="#12272D" stroke="#8FA7AC" strokeWidth="1.5" />
-      <Path d="M12 48 C13 37 19 31 29 31 C39 31 45 37 46 48" fill="#12272D" stroke="#8FA7AC" strokeWidth="1.5" strokeLinecap="round" />
-      <Path d="M42 13 V23 M37 18 H47" stroke="#2A9DA6" strokeWidth="2" strokeLinecap="round" />
+      <Circle cx="29" cy="19" r="9" fill={colors.surfaceMuted} stroke={colors.textSecondary} strokeWidth="1.5" />
+      <Path d="M12 48 C13 37 19 31 29 31 C39 31 45 37 46 48" fill={colors.surfaceMuted} stroke={colors.textSecondary} strokeWidth="1.5" strokeLinecap="round" />
+      <Path d="M42 13 V23 M37 18 H47" stroke={colors.primary} strokeWidth="2" strokeLinecap="round" />
     </Svg>
   );
 }
@@ -144,16 +145,16 @@ export default function OverviewScreen({
 
           <Pressable
             onPress={onOpenPatients}
+            disabled={!onOpenPatients}
             style={({ pressed }) => [styles.secondaryToolCard, pressed && styles.cardPressed]}
           >
             <View style={styles.cardTopRow}>
               <PatientIllustration />
-              <Text style={styles.availableBadge}>AVAILABLE</Text>
             </View>
             <Text style={styles.toolEyebrow}>PATIENT MANAGEMENT</Text>
             <Text style={styles.toolTitle}>Patients</Text>
             <Text style={styles.toolDescription}>
-              Find a patient, open their profile, and continue screening from their record.
+              Browse patient profiles and access screening history from the clinical workspace.
             </Text>
             <Text style={styles.cardLink}>Open patient directory  →</Text>
           </Pressable>
