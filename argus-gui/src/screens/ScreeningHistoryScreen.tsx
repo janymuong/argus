@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     ActivityIndicator,
     Pressable,
+    Platform,
     ScrollView,
     Text,
     TextInput,
@@ -17,26 +18,48 @@ import {
 import { colors } from "../theme/tokens";
 import { styles } from "./ScreeningHistoryScreen.styles";
 
-function formatDate(value: string | null) {
-    if (!value) return "Date unavailable";
+type DateRange = "7" | "30" | "all";
 
+function parseDate(value: string | null) {
+    if (!value) return null;
     const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
 
-    return Number.isNaN(date.getTime())
-        ? "Date unavailable"
-        : date.toLocaleString();
+function formatDate(value: string | null) {
+    const date = parseDate(value);
+    if (!date) return "Date unavailable";
+    return date.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "2-digit",
+    });
+}
+
+function formatTime(value: string | null) {
+    const date = parseDate(value);
+    if (!date) return "—";
+    return date.toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+    });
 }
 
 function percentage(value: number) {
     return `${(value * 100).toFixed(1)}%`;
 }
 
+function isSevereFinding(value: string) {
+    return /severe|proliferative/i.test(value);
+}
+
 export default function ScreeningHistoryScreen() {
     const { user, accessToken } = useAuth();
-
     const [records, setRecords] = useState<ScreeningHistoryRecord[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [search, setSearch] = useState("");
+    const [dateRange, setDateRange] = useState<DateRange>("7");
     const [expandedRecord, setExpandedRecord] = useState<string | null>(null);
     const [assessment, setAssessment] = useState("");
     const [followUpRequired, setFollowUpRequired] = useState(false);
@@ -52,17 +75,12 @@ export default function ScreeningHistoryScreen() {
             setLoading(false);
             return;
         }
-
         try {
             setError("");
             const data = await fetchScreeningHistory(accessToken);
             setRecords(data);
         } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to load screening history."
-            );
+            setError(err instanceof Error ? err.message : "Unable to load screening history.");
         } finally {
             setLoading(false);
         }
@@ -77,9 +95,60 @@ export default function ScreeningHistoryScreen() {
         void loadHistory();
     };
 
+    const filteredRecords = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        const now = new Date();
+        const cutoff = dateRange === "all"
+            ? null
+            : new Date(now.getTime() - Number(dateRange) * 24 * 60 * 60 * 1000);
+
+        return [...records]
+            .filter((record) => {
+                const date = parseDate(record.createdAt);
+                if (cutoff && (!date || date < cutoff)) return false;
+                if (!query) return true;
+                return [
+                    record.id,
+                    record.patientUsername,
+                    record.clinicianUsername,
+                    record.predictedClass,
+                ].some((value) => value?.toLowerCase().includes(query));
+            })
+            .sort((a, b) => (parseDate(b.createdAt)?.getTime() ?? 0) - (parseDate(a.createdAt)?.getTime() ?? 0));
+    }, [records, search, dateRange]);
+
+    const exportCsv = () => {
+        if (Platform.OS !== "web") return;
+        const headers = ["Record ID", "Date", "Patient", "Clinician", "Finding", "Confidence", "Review status", "Follow-up required"];
+        const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+        const rows = filteredRecords.map((record) => [
+            record.id,
+            record.createdAt,
+            record.patientUsername,
+            record.clinicianUsername,
+            record.predictedClass,
+            percentage(record.confidence),
+            record.isReviewed ? "Reviewed" : "Pending review",
+            record.followUpRequired ? "Yes" : "No",
+        ]);
+        const csv = [headers, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "argus-screening-history.csv";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+
+    const pendingCount = records.filter((record) => !record.isReviewed).length;
+    const reviewedCount = records.filter((record) => record.isReviewed).length;
+    const followUpCount = records.filter((record) => record.followUpRequired).length;
+
     const toggleRecord = (record: ScreeningHistoryRecord) => {
         const opening = expandedRecord !== record.id;
-
         setExpandedRecord(opening ? record.id : null);
         setAssessment("");
         setFollowUpRequired(false);
@@ -88,319 +157,226 @@ export default function ScreeningHistoryScreen() {
 
     const handleReview = async (recordId: string) => {
         if (!accessToken) return;
-
         if (!assessment.trim()) {
             setReviewMessage("Please enter your clinical assessment.");
             return;
         }
-
         try {
             setSubmitting(true);
             setReviewMessage("");
-
-            const result = await submitClinicalReview(
-                accessToken,
-                recordId,
-                assessment,
-                followUpRequired,
-            );
-
+            const result = await submitClinicalReview(accessToken, recordId, assessment, followUpRequired);
             if (!result.success) {
                 setReviewMessage(result.message);
                 return;
             }
-
             setReviewMessage(result.message);
             setAssessment("");
             setFollowUpRequired(false);
-
             await loadHistory();
         } catch (err) {
-            setReviewMessage(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to submit clinical review."
-            );
+            setReviewMessage(err instanceof Error ? err.message : "Unable to submit clinical review.");
         } finally {
             setSubmitting(false);
         }
     };
 
-    return (
-        <ScrollView
-            style={styles.container}
-            contentContainerStyle={styles.content}
-        >
-            <View style={styles.header}>
-                <View>
-                    <Text style={styles.eyebrow}>
-                        {isPatient ? "MY HEALTH RECORDS" : "CLINICAL WORKSPACE"}
-                    </Text>
-
-                    <Text style={styles.title}>
-                        Screening history
-                    </Text>
-
-                    <Text style={styles.subtitle}>
-                        {isPatient
-                            ? "Review your previous retinal screening results."
-                            : "Review retinal screenings performed by you."}
-                    </Text>
+    const renderRecord = (record: ScreeningHistoryRecord) => {
+        const expanded = expandedRecord === record.id;
+        return (
+            <View key={record.id} style={styles.recordCard}>
+                <View style={styles.recordMainRow}>
+                    <View style={styles.dateCell}>
+                        <Text style={styles.mobileLabel}>DATE / TIME</Text>
+                        <Text style={styles.dateText}>{formatDate(record.createdAt)}</Text>
+                        <Text style={styles.timeText}>{formatTime(record.createdAt)}</Text>
+                    </View>
+                    {!isPatient && (
+                        <View style={styles.personCell}>
+                            <Text style={styles.mobileLabel}>PATIENT</Text>
+                            <Text style={styles.personText} numberOfLines={1}>{record.patientUsername || "—"}</Text>
+                        </View>
+                    )}
+                    <View style={styles.findingCell}>
+                        <Text style={styles.mobileLabel}>FINDING</Text>
+                        <Text style={styles.findingText}>{record.predictedClass || "Unclassified"}</Text>
+                        <Text style={styles.confidenceText}>{percentage(record.confidence)} confidence</Text>
+                    </View>
+                    {!isPatient && (
+                        <View style={styles.personCell}>
+                            <Text style={styles.mobileLabel}>CLINICIAN</Text>
+                            <Text style={styles.personText} numberOfLines={1}>{record.clinicianUsername || "—"}</Text>
+                        </View>
+                    )}
+                    <View style={styles.statusCell}>
+                        <Text style={styles.mobileLabel}>STATUS</Text>
+                        <View style={[styles.statusBadge, record.isReviewed ? styles.reviewedBadge : styles.pendingBadge]}>
+                            <Text style={[styles.statusText, record.isReviewed ? styles.reviewedStatusText : styles.pendingStatusText]}>
+                                {record.isReviewed ? "Reviewed" : "Pending review"}
+                            </Text>
+                        </View>
+                        {record.followUpRequired && <Text style={styles.followUpFlag}>Follow-up required</Text>}
+                    </View>
+                    <Pressable onPress={() => toggleRecord(record)} style={styles.viewButton}>
+                        <Text style={styles.viewButtonText}>{expanded ? "Close" : "View"}</Text>
+                    </Pressable>
                 </View>
 
-                <Pressable
-                    onPress={refreshHistory}
-                    style={({ pressed }) => [
-                        styles.refreshButton,
-                        pressed && styles.refreshButtonPressed,
-                    ]}
-                >
+                {expanded && (
+                    <View style={styles.detailArea}>
+                        <View style={styles.detailGrid}>
+                            <View style={styles.detailPanel}>
+                                <Text style={styles.detailHeading}>SCREENING DETAILS</Text>
+                                <Text style={styles.detailLabel}>Record ID</Text>
+                                <Text style={styles.detailValue}>{record.id}</Text>
+                                <Text style={styles.detailLabel}>Model confidence</Text>
+                                <Text style={styles.detailValue}>{percentage(record.confidence)}</Text>
+                                <Text style={styles.detailLabel}>Model probabilities</Text>
+                                {record.allProbabilities.map((item) => (
+                                    <View key={item.label} style={styles.probabilityRow}>
+                                        <Text style={styles.probabilityLabel}>{item.label}</Text>
+                                        <Text style={styles.probabilityValue}>{percentage(item.probability)}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                            <View style={styles.detailPanel}>
+                                <Text style={styles.detailHeading}>CLINICAL REVIEW</Text>
+                                {record.isReviewed ? (
+                                    <>
+                                        <Text style={styles.assessmentText}>{record.clinicalAssessment || "No assessment recorded."}</Text>
+                                        <Text style={styles.reviewMeta}>Reviewed by {record.reviewedByUsername || record.clinicianUsername}</Text>
+                                        <Text style={styles.reviewMeta}>{formatDate(record.reviewedAt)} · {formatTime(record.reviewedAt)}</Text>
+                                        <Text style={styles.followUpText}>Follow-up: {record.followUpRequired ? "Required" : "Not indicated"}</Text>
+                                    </>
+                                ) : isClinician ? (
+                                    <>
+                                        <Text style={styles.inputLabel}>Clinical assessment</Text>
+                                        <TextInput
+                                            value={assessment}
+                                            onChangeText={setAssessment}
+                                            placeholder="Enter your clinical assessment..."
+                                            placeholderTextColor={colors.textSecondary}
+                                            multiline
+                                            textAlignVertical="top"
+                                            style={styles.assessmentInput}
+                                        />
+                                        <Pressable onPress={() => setFollowUpRequired(!followUpRequired)} style={styles.followUpToggle}>
+                                            <View style={[styles.checkbox, followUpRequired && styles.checkboxSelected]}>
+                                                {followUpRequired && <Text style={styles.checkboxTick}>✓</Text>}
+                                            </View>
+                                            <Text style={styles.followUpLabel}>Follow-up required</Text>
+                                        </Pressable>
+                                        {!!reviewMessage && <Text style={styles.reviewMessage}>{reviewMessage}</Text>}
+                                        <Pressable onPress={() => void handleReview(record.id)} disabled={submitting} style={[styles.submitReviewButton, submitting && styles.disabledButton]}>
+                                            <Text style={styles.submitReviewText}>{submitting ? "Saving review..." : "Submit clinical review"}</Text>
+                                        </Pressable>
+                                    </>
+                                ) : (
+                                    <Text style={styles.reviewMeta}>The clinician's review has not yet been completed.</Text>
+                                )}
+                            </View>
+                        </View>
+                    </View>
+                )}
+            </View>
+        );
+    };
+
+    return (
+        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+            <View style={styles.header}>
+                <View style={styles.headerCopy}>
+                    <Text style={styles.eyebrow}>{isPatient ? "MY HEALTH RECORDS" : "CLINICAL WORKSPACE"}</Text>
+                    <Text style={styles.title}>Screening history</Text>
+                    <Text style={styles.subtitle}>{isPatient ? "Review your previous retinal screening results." : "A record of retinal screenings and clinical reviews."}</Text>
+                </View>
+                <Pressable onPress={refreshHistory} style={({ pressed }) => [styles.refreshButton, pressed && styles.refreshButtonPressed]}>
                     <Text style={styles.refreshText}>↻ Refresh</Text>
                 </Pressable>
             </View>
 
-            {loading ? (
-                <View style={styles.stateCard}>
-                    <ActivityIndicator color={colors.primary} />
-                    <Text style={styles.stateText}>
-                        Loading screening records...
-                    </Text>
+            {!loading && !error && (
+                <View style={styles.summaryGrid}>
+                    <View style={styles.summaryCard}>
+                        <Text style={styles.summaryValue}>{records.length}</Text>
+                        <Text style={styles.summaryLabel}>TOTAL SCREENINGS</Text>
+                    </View>
+                    <View style={styles.summaryCard}>
+                        <Text style={styles.summaryValue}>{pendingCount}</Text>
+                        <Text style={styles.summaryLabel}>PENDING REVIEW</Text>
+                    </View>
+                    <View style={styles.summaryCard}>
+                        <Text style={styles.summaryValue}>{reviewedCount}</Text>
+                        <Text style={styles.summaryLabel}>REVIEWED</Text>
+                    </View>
+                    <View style={styles.summaryCard}>
+                        <Text style={styles.summaryValue}>{followUpCount}</Text>
+                        <Text style={styles.summaryLabel}>FOLLOW-UP REQUIRED</Text>
+                    </View>
                 </View>
+            )}
+
+            <View style={styles.toolbar}>
+                <View style={styles.searchBox}>
+                    <Text style={styles.searchGlyph}>⌕</Text>
+                    <TextInput
+                        value={search}
+                        onChangeText={setSearch}
+                        placeholder={isPatient ? "Search by finding or record ID" : "Search by patient, clinician, ID or finding"}
+                        placeholderTextColor={colors.textSecondary}
+                        style={styles.searchInput}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                    />
+                </View>
+                <View style={styles.toolbarActions}>
+                    <View style={styles.rangeGroup}>
+                    {(["7", "30", "all"] as DateRange[]).map((range) => (
+                        <Pressable key={range} onPress={() => setDateRange(range)} style={[styles.rangeButton, dateRange === range && styles.rangeButtonActive]}>
+                            <Text style={[styles.rangeText, dateRange === range && styles.rangeTextActive]}>{range === "all" ? "All time" : `${range} days`}</Text>
+                        </Pressable>
+                    ))}
+                    </View>
+                    {Platform.OS === "web" && (
+                        <Pressable onPress={exportCsv} style={styles.exportButton}>
+                            <Text style={styles.exportButtonText}>Export CSV</Text>
+                        </Pressable>
+                    )}
+                </View>
+            </View>
+
+            {loading ? (
+                <View style={styles.stateCard}><ActivityIndicator color={colors.primary} /><Text style={styles.stateText}>Loading screening records...</Text></View>
             ) : error ? (
                 <View style={styles.stateCard}>
-                    <Text style={styles.errorTitle}>
-                        Unable to load history
-                    </Text>
+                    <Text style={styles.errorTitle}>Unable to load history</Text>
                     <Text style={styles.stateText}>{error}</Text>
-                    <Pressable onPress={refreshHistory}>
-                        <Text style={styles.retryText}>Try again</Text>
-                    </Pressable>
+                    <Pressable onPress={refreshHistory}><Text style={styles.retryText}>Try again</Text></Pressable>
                 </View>
             ) : records.length === 0 ? (
                 <View style={styles.stateCard}>
-                    <Text style={styles.emptyIcon}>◷</Text>
-                    <Text style={styles.emptyTitle}>
-                        No screening records yet
-                    </Text>
-                    <Text style={styles.stateText}>
-                        {isPatient
-                            ? "Your screening results will appear here after a clinician screens you."
-                            : "Screenings you perform will appear here."}
-                    </Text>
+                    <Text style={styles.emptyTitle}>No screening records yet</Text>
+                    <Text style={styles.stateText}>{isPatient ? "Your screening results will appear here after a clinician screens you." : "Screenings you perform will appear here."}</Text>
+                </View>
+            ) : filteredRecords.length === 0 ? (
+                <View style={styles.stateCard}>
+                    <Text style={styles.emptyTitle}>No matching records</Text>
+                    <Text style={styles.stateText}>Try changing the date range or search terms.</Text>
+                    <Pressable onPress={() => { setSearch(""); setDateRange("all"); }}><Text style={styles.retryText}>Clear filters</Text></Pressable>
                 </View>
             ) : (
-                <>
-                    <View style={styles.summary}>
-                        <View>
-                            <Text style={styles.summaryValue}>
-                                {records.length}
-                            </Text>
-                            <Text style={styles.summaryLabel}>
-                                TOTAL SCREENINGS
-                            </Text>
-                        </View>
-                        <Text style={styles.summaryHint}>
-                            Most recent first
-                        </Text>
+                <View style={styles.tableCard}>
+                    <View style={styles.tableHeader}>
+                        <Text style={[styles.columnHeading, styles.dateColumn]}>DATE / TIME</Text>
+                        {!isPatient && <Text style={[styles.columnHeading, styles.personColumn]}>PATIENT</Text>}
+                        <Text style={[styles.columnHeading, styles.findingColumn]}>FINDINGS</Text>
+                        {!isPatient && <Text style={[styles.columnHeading, styles.personColumn]}>CLINICIAN</Text>}
+                        <Text style={[styles.columnHeading, styles.statusColumn]}>STATUS</Text>
+                        <Text style={[styles.columnHeading, styles.actionColumn]}>ACTION</Text>
                     </View>
-
-                    {records.map((record) => {
-                        const expanded = expandedRecord === record.id;
-
-                        return (
-                            <View key={record.id} style={styles.recordCard}>
-                                <View style={styles.recordTop}>
-                                    <View style={styles.recordIdentity}>
-                                        <Text style={styles.recordLabel}>
-                                            SCREENING #{record.id}
-                                        </Text>
-                                        <Text style={styles.recordDate}>
-                                            {formatDate(record.createdAt)}
-                                        </Text>
-                                    </View>
-
-                                    <View style={styles.confidenceBadge}>
-                                        <Text style={styles.confidenceText}>
-                                            {percentage(record.confidence)}
-                                        </Text>
-                                    </View>
-                                </View>
-
-                                <View style={styles.resultSection}>
-                                    <Text style={styles.resultLabel}>
-                                        PREDICTED CLASS
-                                    </Text>
-                                    <Text style={styles.resultValue}>
-                                        {record.predictedClass}
-                                    </Text>
-                                </View>
-
-                                <View style={styles.participants}>
-                                    <View style={styles.participant}>
-                                        <Text style={styles.participantLabel}>
-                                            {isPatient ? "CLINICIAN" : "PATIENT"}
-                                        </Text>
-                                        <Text style={styles.participantValue}>
-                                            {isPatient
-                                                ? record.clinicianUsername
-                                                : record.patientUsername}
-                                        </Text>
-                                    </View>
-                                </View>
-
-                                <View style={styles.reviewStatus}>
-                                    <Text style={styles.reviewStatusLabel}>
-                                        CLINICAL REVIEW
-                                    </Text>
-                                    <Text
-                                        style={[
-                                            styles.reviewStatusValue,
-                                            record.isReviewed
-                                                ? styles.reviewedText
-                                                : styles.pendingText,
-                                        ]}
-                                    >
-                                        {record.isReviewed
-                                            ? "Reviewed"
-                                            : "Awaiting clinician review"}
-                                    </Text>
-                                </View>
-
-                                <Pressable
-                                    onPress={() => toggleRecord(record)}
-                                    style={styles.detailsButton}
-                                >
-                                    <Text style={styles.detailsButtonText}>
-                                        {expanded ? "Hide details" : "View details"}
-                                    </Text>
-                                    <Text style={styles.detailsArrow}>
-                                        {expanded ? "−" : "+"}
-                                    </Text>
-                                </Pressable>
-
-                                {expanded && (
-                                    <>
-                                        <View style={styles.probabilities}>
-                                            <Text style={styles.resultLabel}>
-                                                MODEL PROBABILITIES
-                                            </Text>
-
-                                            {record.allProbabilities.map((item) => (
-                                                <View
-                                                    key={item.label}
-                                                    style={styles.probabilityRow}
-                                                >
-                                                    <Text style={styles.probabilityLabel}>
-                                                        {item.label}
-                                                    </Text>
-                                                    <Text style={styles.probabilityValue}>
-                                                        {percentage(item.probability)}
-                                                    </Text>
-                                                </View>
-                                            ))}
-                                        </View>
-
-                                        {record.isReviewed ? (
-                                            <View style={styles.reviewPanel}>
-                                                <Text style={styles.reviewPanelTitle}>
-                                                    CLINICAL ASSESSMENT
-                                                </Text>
-                                                <Text style={styles.assessmentText}>
-                                                    {record.clinicalAssessment}
-                                                </Text>
-
-                                                <Text style={styles.reviewMeta}>
-                                                    Reviewed by {record.reviewedByUsername || record.clinicianUsername}
-                                                </Text>
-                                                <Text style={styles.reviewMeta}>
-                                                    {formatDate(record.reviewedAt)}
-                                                </Text>
-
-                                                <Text style={styles.followUpText}>
-                                                    Follow-up: {record.followUpRequired ? "Required" : "Not indicated"}
-                                                </Text>
-                                            </View>
-                                        ) : isClinician ? (
-                                            <View style={styles.reviewPanel}>
-                                                <Text style={styles.reviewPanelTitle}>
-                                                    CLINICAL REVIEW
-                                                </Text>
-
-                                                <Text style={styles.inputLabel}>
-                                                    Clinical assessment
-                                                </Text>
-
-                                                <TextInput
-                                                    value={assessment}
-                                                    onChangeText={setAssessment}
-                                                    placeholder="Enter your clinical assessment..."
-                                                    placeholderTextColor={colors.textSecondary}
-                                                    multiline
-                                                    textAlignVertical="top"
-                                                    style={styles.assessmentInput}
-                                                />
-
-                                                <Pressable
-                                                    onPress={() =>
-                                                        setFollowUpRequired(!followUpRequired)
-                                                    }
-                                                    style={styles.followUpToggle}
-                                                >
-                                                    <View
-                                                        style={[
-                                                            styles.checkbox,
-                                                            followUpRequired && styles.checkboxSelected,
-                                                        ]}
-                                                    >
-                                                        {followUpRequired && (
-                                                            <Text style={styles.checkboxTick}>✓</Text>
-                                                        )}
-                                                    </View>
-                                                    <Text style={styles.followUpLabel}>
-                                                        Follow-up required
-                                                    </Text>
-                                                </Pressable>
-
-                                                {!!reviewMessage && (
-                                                    <Text style={styles.reviewMessage}>
-                                                        {reviewMessage}
-                                                    </Text>
-                                                )}
-
-                                                <Pressable
-                                                    onPress={() => void handleReview(record.id)}
-                                                    disabled={submitting}
-                                                    style={[
-                                                        styles.submitReviewButton,
-                                                        submitting && styles.disabledButton,
-                                                    ]}
-                                                >
-                                                    <Text style={styles.submitReviewText}>
-                                                        {submitting
-                                                            ? "Saving review..."
-                                                            : "Submit clinical review"}
-                                                    </Text>
-                                                </Pressable>
-                                            </View>
-                                        ) : (
-                                            <View style={styles.reviewPanel}>
-                                                <Text style={styles.reviewMeta}>
-                                                    The clinician's review has not yet been completed.
-                                                </Text>
-                                            </View>
-                                        )}
-                                    </>
-                                )}
-                            </View>
-                        );
-                    })}
-                </>
+                    <View style={styles.sectionHeader}><Text style={styles.sectionHeaderText}>SCREENING RECORDS</Text><Text style={styles.recordCount}>{filteredRecords.length} records</Text></View>
+                    {filteredRecords.map(renderRecord)}
+                </View>
             )}
-
-            <Text style={styles.disclaimer}>
-                Argus predictions are clinical decision-support information
-                and should be interpreted by a qualified clinician.
-            </Text>
         </ScrollView>
     );
 }
