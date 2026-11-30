@@ -278,25 +278,25 @@ export default function ScreeningScreen({
           />
           {patientsLoading ? <Text style={styles.helperText}>Loading patients…</Text>
             : patientsError ? <Text style={styles.errorText}>{patientsError}</Text>
-            : filteredPatients.length === 0 ? <Text style={styles.helperText}>No matching patient accounts.</Text>
-            : filteredPatients.slice(0, 8).map((patient) => (
-              <Pressable key={patient.id} style={styles.patientOption} onPress={() => {
-                setSelectedPatientId(patient.id);
-                setPatientPickerOpen(false);
-                setPatientSearch("");
-                setRightImageUri(null);
-                setLeftImageUri(null);
-                setRightResult(null);
-                setLeftResult(null);
-                setSessionId(null);
-              }}>
-                <View style={styles.patientOptionTextWrap}>
-                  <Text style={styles.patientOptionName}>{patient.username}</Text>
-                  <Text style={styles.patientOptionEmail}>{patient.email || "No email provided"}</Text>
-                </View>
-                <Text style={styles.patientOptionAction}>SELECT</Text>
-              </Pressable>
-            ))}
+              : filteredPatients.length === 0 ? <Text style={styles.helperText}>No matching patient accounts.</Text>
+                : filteredPatients.slice(0, 8).map((patient) => (
+                  <Pressable key={patient.id} style={styles.patientOption} onPress={() => {
+                    setSelectedPatientId(patient.id);
+                    setPatientPickerOpen(false);
+                    setPatientSearch("");
+                    setRightImageUri(null);
+                    setLeftImageUri(null);
+                    setRightResult(null);
+                    setLeftResult(null);
+                    setSessionId(null);
+                  }}>
+                    <View style={styles.patientOptionTextWrap}>
+                      <Text style={styles.patientOptionName}>{patient.username}</Text>
+                      <Text style={styles.patientOptionEmail}>{patient.email || "No email provided"}</Text>
+                    </View>
+                    <Text style={styles.patientOptionAction}>SELECT</Text>
+                  </Pressable>
+                ))}
         </View>
       )}
 
@@ -319,8 +319,8 @@ export default function ScreeningScreen({
         </View>
 
         <View style={[styles.eyePanels, compact && styles.eyePanelsCompact]}>
-          {renderEyePanel("Right", rightImageUri)}
           {renderEyePanel("Left", leftImageUri)}
+          {renderEyePanel("Right", rightImageUri)}
         </View>
       </View>
 
@@ -352,7 +352,7 @@ export default function ScreeningScreen({
               <Text style={styles.emptySummaryTitle}>Screening results</Text>
               <Text style={styles.helperText}>{sessionId ? `One screening session · #${sessionId}` : "Results for each selected eye will appear here."}</Text>
             </View>
-            {([ { eye: "Right", side: "OD", result: rightResult }, { eye: "Left", side: "OS", result: leftResult } ] as const).filter(item => (item.eye === "Right" ? rightImageUri : leftImageUri) || item.result).map(({ eye, side, result }) => (
+            {([{ eye: "Left", side: "OS", result: leftResult }, { eye: "Right", side: "OD", result: rightResult }] as const).filter(item => (item.eye === "Right" ? rightImageUri : leftImageUri) || item.result).map(({ eye, side, result }) => (
               <View key={side} style={styles.eyeResultCard}>
                 <Text style={styles.resultEyebrow}>{eye.toUpperCase()} EYE · {side}</Text>
                 {!result ? (
