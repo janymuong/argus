@@ -1,57 +1,29 @@
-import React, {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Platform,
-  View,
-  Text,
-  ScrollView,
   Image,
-  Animated,
-  Easing,
+  Platform,
   Pressable,
+  ScrollView,
+  Text,
   TextInput,
+  View,
   useWindowDimensions,
 } from "react-native";
-
 import * as ImagePicker from "expo-image-picker";
 
-import AppButton from "../components/AppButton";
-import { screeningStyles as styles } from "./ScreeningScreen.styles";
 import { useAuth } from "../context/AuthContext";
-
 import {
-  runPrediction,
   fetchPatients,
   PatientOption,
   PredictResponse,
-  PredictionResult,
   PredictionError,
+  PredictionResult,
+  runPrediction,
 } from "../graphql/predict";
+import { screeningStyles as styles } from "./ScreeningScreen.styles";
 
-type EyeSelection = "Left" | "Right" | "Both";
-
-const analysisStages = [
-  {
-    title: "Preparing image",
-    description:
-      "Argus is preparing the retinal image for screening.",
-  },
-  {
-    title: "Analyzing image",
-    description:
-      "Argus is analyzing the retinal image for screening patterns.",
-  },
-  {
-    title: "Preparing result",
-    description:
-      "Argus is preparing the screening output for clinical review.",
-  },
-];
+type EyeSelection = "Left" | "Right";
+type WorkspaceTab = "summary" | "details";
 
 type ScreeningScreenProps = {
   initialPatient?: PatientOption | null;
@@ -62,47 +34,51 @@ export default function ScreeningScreen({
 }: ScreeningScreenProps) {
   const { user, accessToken } = useAuth();
   const { width } = useWindowDimensions();
+  const compact = width < 900;
 
-  const isCompact = width < 900;
-
-  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [leftImageUri, setLeftImageUri] = useState<string | null>(null);
+  const [rightImageUri, setRightImageUri] = useState<string | null>(null);
+  const [activeEye, setActiveEye] = useState<EyeSelection>("Right");
   const [result, setResult] = useState<PredictResponse | null>(null);
+  const [resultEye, setResultEye] = useState<EyeSelection | null>(null);
   const [loading, setLoading] = useState(false);
-  const [eye, setEye] = useState<EyeSelection>("Right");
-  const [analysisStage, setAnalysisStage] = useState(0);
   const [patients, setPatients] = useState<PatientOption[]>(
     initialPatient ? [initialPatient] : [],
   );
-
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(
     initialPatient?.id ?? null,
   );
   const [patientSearch, setPatientSearch] = useState("");
   const [patientsLoading, setPatientsLoading] = useState(false);
   const [patientsError, setPatientsError] = useState<string | null>(null);
+  const [patientPickerOpen, setPatientPickerOpen] = useState(!initialPatient);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("summary");
 
   const sessionId = useMemo(() => {
     const suffix = Math.floor(1000 + Math.random() * 9000);
     return `ARG-${suffix}`;
   }, []);
 
+  const activeImageUri = activeEye === "Right" ? rightImageUri : leftImageUri;
+  const selectedPatient = patients.find((patient) => patient.id === selectedPatientId) ?? null;
+  const filteredPatients = patients.filter((patient) => {
+    const term = patientSearch.trim().toLowerCase();
+    return !term || patient.username.toLowerCase().includes(term) || patient.email.toLowerCase().includes(term);
+  });
+
   useEffect(() => {
     let active = true;
-
-    const loadPatients = async () => {
+    const load = async () => {
       if (!accessToken || user?.role !== "CLINICIAN") return;
       setPatientsLoading(true);
       setPatientsError(null);
       try {
-        const loadedPatients = await fetchPatients(accessToken);
+        const loaded = await fetchPatients(accessToken);
         if (active) {
           setPatients(
-            initialPatient &&
-              !loadedPatients.some(
-                (patient) => patient.id === initialPatient.id,
-              )
-              ? [initialPatient, ...loadedPatients]
-              : loadedPatients,
+            initialPatient && !loaded.some((patient) => patient.id === initialPatient.id)
+              ? [initialPatient, ...loaded]
+              : loaded,
           );
         }
       } catch (error: any) {
@@ -111,992 +87,284 @@ export default function ScreeningScreen({
         if (active) setPatientsLoading(false);
       }
     };
-
-    loadPatients();
+    load();
     return () => { active = false; };
   }, [accessToken, user?.role, initialPatient]);
 
   useEffect(() => {
     if (!initialPatient) return;
-
     setSelectedPatientId(initialPatient.id);
-
-    setPatients((current) =>
-      current.some((patient) => patient.id === initialPatient.id)
-        ? current
-        : [initialPatient, ...current],
-    );
-
+    setPatients((current) => current.some((p) => p.id === initialPatient.id) ? current : [initialPatient, ...current]);
     setPatientSearch("");
-    setImageUri(null);
+    setPatientPickerOpen(false);
+    setLeftImageUri(null);
+    setRightImageUri(null);
     setResult(null);
+    setResultEye(null);
   }, [initialPatient]);
 
-  const filteredPatients = patients.filter((patient) => {
-    const search = patientSearch.trim().toLowerCase();
-    return !search || patient.username.toLowerCase().includes(search) ||
-      patient.email.toLowerCase().includes(search);
-  });
-  const selectedPatient = patients.find((patient) => patient.id === selectedPatientId) ?? null;
+  const setActiveImage = (uri: string | null) => {
+    if (activeEye === "Right") setRightImageUri(uri);
+    else setLeftImageUri(uri);
+    setResult(null);
+    setResultEye(null);
+  };
 
-  const pulse = useRef(new Animated.Value(0)).current;
-  const rotate = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!loading) {
-      pulse.stopAnimation();
-      rotate.stopAnimation();
-
-      pulse.setValue(0);
-      rotate.setValue(0);
-      setAnalysisStage(0);
-
-      return;
-    }
-
-    const pulseLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 900,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-
-    const rotateLoop = Animated.loop(
-      Animated.timing(rotate, {
-        toValue: 1,
-        duration: 4500,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-
-    pulseLoop.start();
-    rotateLoop.start();
-
-    return () => {
-      pulseLoop.stop();
-      rotateLoop.stop();
-    };
-  }, [loading, pulse, rotate]);
-
-  useEffect(() => {
-    if (!loading) {
-      return;
-    }
-
-    setAnalysisStage(0);
-
-    const stageTimer = setInterval(() => {
-      setAnalysisStage((current) =>
-        current < analysisStages.length - 1
-          ? current + 1
-          : current
-      );
-    }, 1800);
-
-    return () => {
-      clearInterval(stageTimer);
-    };
-  }, [loading]);
-
-  const pickFromGallery = async () => {
-    const permission =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
-
+  const chooseGalleryImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       alert("Permission to access photos is required.");
       return;
     }
-
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 1,
-    });
-
-    if (!picked.canceled && picked.assets.length > 0) {
-      setImageUri(picked.assets[0].uri);
-      setResult(null);
-    }
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 });
+    if (!picked.canceled && picked.assets.length > 0) setActiveImage(picked.assets[0].uri);
   };
 
-  const captureFromCamera = async () => {
+  const captureImage = async () => {
     if (Platform.OS === "web") {
       alert("Camera capture is not available in the browser yet.");
       return;
     }
-
-    const permission =
-      await ImagePicker.requestCameraPermissionsAsync();
-
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
       alert("Camera permission is required.");
       return;
     }
-
-    const captured = await ImagePicker.launchCameraAsync({
-      mediaTypes: ["images"],
-      quality: 1,
-    });
-
-    if (!captured.canceled && captured.assets.length > 0) {
-      setImageUri(captured.assets[0].uri);
-      setResult(null);
-    }
-  };
-
-  const reset = () => {
-    setImageUri(null);
-    setResult(null);
+    const captured = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 1 });
+    if (!captured.canceled && captured.assets.length > 0) setActiveImage(captured.assets[0].uri);
   };
 
   const analyze = async () => {
-    if (!imageUri) return;
+    if (!activeImageUri || loading) return;
     if (!selectedPatientId) {
-      setResult({
-        __typename: "PredictionError",
-        message: "Select a patient before running the screening.",
-      });
+      setResult({ __typename: "PredictionError", message: "Select a patient before running the screening." });
+      setResultEye(activeEye);
+      setActiveTab("summary");
+      return;
+    }
+    if (!accessToken) {
+      setResult({ __typename: "PredictionError", message: "Your session has expired. Please sign in again." });
+      setResultEye(activeEye);
+      setActiveTab("summary");
       return;
     }
 
     setLoading(true);
     setResult(null);
-
+    setResultEye(activeEye);
     try {
-      if (!accessToken) {
-        setResult({
-          __typename: "PredictionError",
-          message: "Your session has expired. Please sign in again.",
-        });
-        return;
-      }
-
-      const response = await runPrediction(
-        imageUri,
-        accessToken,
-        selectedPatientId,
-      );
-
+      const response = await runPrediction(activeImageUri, accessToken, selectedPatientId);
       setResult(response);
-    } catch (err: any) {
-      setResult({
-        __typename: "PredictionError",
-        message: err?.message ?? "Request failed.",
-      });
+      setActiveTab("summary");
+    } catch (error: any) {
+      setResult({ __typename: "PredictionError", message: error?.message ?? "Request failed." });
+      setResultEye(activeEye);
+      setActiveTab("summary");
     } finally {
       setLoading(false);
     }
   };
 
-  /*
-   * ---------------------------------------------------------
-   * PATIENT VIEW
-   * ---------------------------------------------------------
-   */
+  const resetCurrentImage = () => setActiveImage(null);
 
   if (user?.role !== "CLINICIAN") {
-    const orbScale = pulse.interpolate({
-      inputRange: [0, 1],
-      outputRange: [1, 1.12],
-    });
-
-    const orbOpacity = pulse.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0.65, 1],
-    });
-
     return (
       <ScrollView contentContainerStyle={styles.page}>
-        <View style={styles.shell}>
-          <View style={styles.patientCard}>
-            <View style={styles.patientOrbArea}>
-              <Animated.View
-                style={[
-                  styles.patientOrbGlow,
-                  {
-                    transform: [{ scale: orbScale }],
-                    opacity: orbOpacity,
-                  },
-                ]}
-              />
-
-              <View style={styles.patientOrb}>
-                <Text style={styles.patientOrbText}>
-                  A
-                </Text>
-              </View>
-            </View>
-
-            <Text style={styles.patientEyebrow}>
-              ARGUS ASSISTANT
-            </Text>
-
-            <Text style={styles.patientTitle}>
-              Your retinal screening starts with your clinician
-            </Text>
-
-            <Text style={styles.patientCopy}>
-              Argus helps clinicians analyze retinal images and
-              provides decision-support information that can
-              support a professional eye examination.
-            </Text>
-
-            <View style={styles.patientInfoCard}>
-              <Text style={styles.patientInfoTitle}>
-                What happens next?
-              </Text>
-
-              <Text style={styles.patientInfoItem}>
-                • Your clinician captures or selects a retinal image.
-              </Text>
-
-              <Text style={styles.patientInfoItem}>
-                • Argus analyzes the image for diabetic retinopathy
-                severity.
-              </Text>
-
-              <Text style={styles.patientInfoItem}>
-                • Your clinician reviews the result and discusses
-                it with you.
-              </Text>
-            </View>
-
-            <View style={styles.patientStatus}>
-              <View style={styles.patientStatusDot} />
-
-              <Text style={styles.patientStatusText}>
-                Argus is ready when your clinician is ready.
-              </Text>
-            </View>
-
-            <View style={styles.disclaimerBox}>
-              <Text style={styles.disclaimerText}>
-                Argus predictions are decision-support outputs and
-                are not a substitute for professional clinical
-                judgment.
-              </Text>
-            </View>
-          </View>
+        <View style={styles.patientNotice}>
+          <Text style={styles.eyebrow}>ARGUS</Text>
+          <Text style={styles.patientNoticeTitle}>Your retinal screening starts with your clinician</Text>
+          <Text style={styles.bodyText}>Argus helps clinicians review retinal images and provides decision-support information for professional assessment.</Text>
+          <Text style={styles.disclaimer}>Predictions are decision-support outputs and are not a substitute for professional clinical judgment.</Text>
         </View>
       </ScrollView>
     );
   }
 
-  /*
-   * ---------------------------------------------------------
-   * CLINICIAN SCREENING VIEW
-   * ---------------------------------------------------------
-   */
-
-  return (
-    <ScrollView
-      contentContainerStyle={styles.page}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.shell}>
-
-        {/* Screening workspace */}
-        <View style={styles.workspaceCard}>
-          <View style={styles.workspaceHeader}>
-            <View style={styles.workspaceHeaderMain}>
-              <Text style={styles.workspaceEyebrow}>
-                SCREENING WORKSPACE
-              </Text>
-
-              <Text style={styles.sectionTitle}>
-                Retinal image
-              </Text>
-
-              <Text style={styles.sectionDescription}>
-                Select a retinal fundus image, review it, and submit
-                it for screening.
-              </Text>
-            </View>
-
-            <View style={styles.imageReadyBadge}>
-              <View style={styles.imageReadyDot} />
-
-              <Text style={styles.imageReadyText}>
-                {imageUri ? "IMAGE READY" : "AWAITING IMAGE"}
-              </Text>
-            </View>
+  const renderEyePanel = (eye: EyeSelection, uri: string | null) => {
+    const active = activeEye === eye;
+    return (
+      <Pressable
+        key={eye}
+        onPress={() => setActiveEye(eye)}
+        style={[styles.eyePanel, active && styles.eyePanelActive]}
+      >
+        <View style={styles.eyePanelHeader}>
+          <View>
+            <Text style={styles.eyePanelTitle}>{eye === "Right" ? "Right eye (OD)" : "Left eye (OS)"}</Text>
+            <Text style={styles.eyePanelSubtitle}>{active ? "ACTIVE IMAGE" : "SELECT TO WORK ON THIS EYE"}</Text>
           </View>
-
-          {/* Patient selection */}
-          <View style={styles.patientSelectionCard}>
-            <View style={styles.patientSelectionHeader}>
-              <View>
-                <Text style={styles.patientSelectionTitle}>PATIENT</Text>
-                <Text style={styles.patientSelectionHint}>
-                  Choose the patient this screening belongs to.
-                </Text>
-              </View>
-              {selectedPatient ? (
-                <Text style={styles.patientSelectedBadge}>SELECTED</Text>
-              ) : null}
-            </View>
-
-            <TextInput
-              value={patientSearch}
-              onChangeText={setPatientSearch}
-              placeholder="Search patients by username or email"
-              placeholderTextColor="#8FA7AC"
-              style={styles.patientSearchInput}
-              autoCapitalize="none"
-              editable={!loading}
-            />
-
-            {selectedPatient ? (
-              <View style={styles.selectedPatientRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.selectedPatientName}>{selectedPatient.username}</Text>
-                  <Text style={styles.selectedPatientEmail}>{selectedPatient.email || "No email provided"}</Text>
-                </View>
-                <Pressable
-                  onPress={() => setSelectedPatientId(null)}
-                  disabled={loading}
-                  style={styles.clearPatientButton}
-                >
-                  <Text style={styles.clearPatientButtonText}>Change</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.patientResults}>
-                {patientsLoading ? (
-                  <Text style={styles.patientListMessage}>Loading patients…</Text>
-                ) : patientsError ? (
-                  <Text style={styles.patientListError}>{patientsError}</Text>
-                ) : filteredPatients.length === 0 ? (
-                  <Text style={styles.patientListMessage}>
-                    {patients.length === 0 ? "No patient accounts are available yet." : "No patients match your search."}
-                  </Text>
-                ) : (
-                  filteredPatients.slice(0, 8).map((patient) => (
-                    <Pressable
-                      key={patient.id}
-                      onPress={() => {
-                        setSelectedPatientId(patient.id);
-                        setPatientSearch("");
-                        setResult(null);
-                      }}
-                      style={({ pressed }) => [styles.patientOption, pressed && styles.patientOptionPressed]}
-                      disabled={loading}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.patientOptionName}>{patient.username}</Text>
-                        <Text style={styles.patientOptionEmail}>{patient.email || "No email provided"}</Text>
-                      </View>
-                      <Text style={styles.patientOptionAction}>SELECT</Text>
-                    </Pressable>
-                  ))
-                )}
-              </View>
-            )}
-          </View>
-
-          {/* Case information */}
-          <View
-            style={[
-              styles.caseStrip,
-              isCompact && styles.caseStripCompact,
-            ]}
-          >
-            <View style={styles.caseItem}>
-              <Text style={styles.caseLabel}>
-                SESSION
-              </Text>
-
-              <Text style={styles.caseValue}>
-                {sessionId}
-              </Text>
-            </View>
-
-            <View style={styles.caseDivider} />
-
-            <View style={styles.caseItem}>
-              <Text style={styles.caseLabel}>
-                STATUS
-              </Text>
-
-              <View style={styles.caseStatusRow}>
-                <View
-                  style={[
-                    styles.caseStatusDot,
-                    loading && styles.caseStatusDotBusy,
-                  ]}
-                />
-
-                <Text style={styles.caseValue}>
-                  {loading ? "Analyzing" : "Ready"}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.caseDivider} />
-
-            <View style={styles.caseItem}>
-              <Text style={styles.caseLabel}>
-                EYE
-              </Text>
-
-              <View style={styles.eyeSelector}>
-                {(["Left", "Right", "Both"] as EyeSelection[]).map(
-                  (option) => (
-                    <Pressable
-                      key={option}
-                      onPress={() => setEye(option)}
-                      style={({ pressed }) => [
-                        styles.eyeOption,
-                        eye === option &&
-                        styles.eyeOptionActive,
-                        pressed &&
-                        styles.eyeOptionPressed,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.eyeOptionText,
-                          eye === option &&
-                          styles.eyeOptionTextActive,
-                        ]}
-                      >
-                        {option}
-                      </Text>
-                    </Pressable>
-                  )
-                )}
-              </View>
-            </View>
-          </View>
-
-          {/* Main workspace */}
-          <View
-            style={[
-              styles.workspaceGrid,
-              isCompact && styles.workspaceGridCompact,
-            ]}
-          >
-            {/* Image column */}
-            <View style={styles.imageColumn}>
-              <View style={styles.imagePanelHeader}>
-                <View>
-                  <Text style={styles.imagePanelTitle}>
-                    RETINAL IMAGE
-                  </Text>
-
-                  <Text style={styles.imagePanelMeta}>
-                    {eye.toUpperCase()} EYE
-                  </Text>
-                </View>
-
-                <View style={styles.imageMetaBadge}>
-                  <Text style={styles.imageMetaBadgeText}>
-                    {imageUri ? "SELECTED" : "EMPTY"}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.workspaceFrame}>
-                {imageUri ? (
-                  <Image
-                    source={{ uri: imageUri }}
-                    style={styles.preview}
-                    resizeMode="contain"
-                  />
-                ) : (
-                  <View style={styles.emptyPreview}>
-                    <View style={styles.emptyIcon}>
-                      <Text style={styles.emptyIconText}>
-                        +
-                      </Text>
-                    </View>
-
-                    <Text style={styles.emptyPreviewTitle}>
-                      No retinal image selected
-                    </Text>
-
-                    <Text style={styles.emptyPreviewCopy}>
-                      Select a fundus image from the gallery
-                      {Platform.OS !== "web"
-                        ? " or capture one with the camera"
-                        : ""}
-                      .
-                    </Text>
-
-                    <Text style={styles.emptyPreviewHint}>
-                      REVIEW THE IMAGE BEFORE SCREENING
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              {!imageUri ? (
-                <View style={styles.actionStack}>
-                  <AppButton
-                    title="Select retinal image"
-                    onPress={pickFromGallery}
-                  />
-
-                  {Platform.OS !== "web" && (
-                    <AppButton
-                      title="Capture with camera"
-                      variant="secondary"
-                      onPress={captureFromCamera}
-                    />
-                  )}
-                </View>
-              ) : (
-                <View style={styles.actionStack}>
-                  <AppButton
-                    title="Run retinal screening"
-                    onPress={analyze}
-                    disabled={loading || !selectedPatientId}
-                  />
-
-                  <AppButton
-                    title="Choose a different image"
-                    variant="ghost"
-                    onPress={reset}
-                    disabled={loading}
-                  />
-                </View>
-              )}
-
-              {loading && (
-                <View style={styles.processingBar}>
-                  <View style={styles.processingIndicator} />
-
-                  <Text style={styles.processingText}>
-                    Argus is processing the retinal image...
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.imageNote}>
-                <View style={styles.imageNoteIndicator} />
-
-                <Text style={styles.imageNoteText}>
-                  Use a clear retinal fundus image with the relevant
-                  anatomical structures visible for review.
-                </Text>
-              </View>
-            </View>
-
-            {/* Clinical context */}
-            <View style={styles.clinicalPanel}>
-              <Text style={styles.clinicalPanelEyebrow}>
-                SCREENING CONTEXT
-              </Text>
-
-              <Text style={styles.clinicalPanelTitle}>
-                Clinical context
-              </Text>
-
-              <View style={styles.infoList}>
-                <View style={styles.infoItem}>
-                  <View style={styles.infoMarker} />
-
-                  <View style={styles.infoContent}>
-                    <Text style={styles.infoLabel}>
-                      EXAMINATION
-                    </Text>
-
-                    <Text style={styles.infoValue}>
-                      Retinal fundus screening
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.infoItem}>
-                  <View style={styles.infoMarker} />
-
-                  <View style={styles.infoContent}>
-                    <Text style={styles.infoLabel}>
-                      EYE
-                    </Text>
-
-                    <Text style={styles.infoValue}>
-                      {eye} eye
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.infoItem}>
-                  <View
-                    style={[
-                      styles.infoMarker,
-                      styles.infoMarkerSuccess,
-                    ]}
-                  />
-
-                  <View style={styles.infoContent}>
-                    <Text style={styles.infoLabel}>
-                      ASSESSMENT
-                    </Text>
-
-                    <Text style={styles.infoValue}>
-                      Diabetic retinopathy severity
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.infoItem}>
-                  <View style={styles.infoMarker} />
-
-                  <View style={styles.infoContent}>
-                    <Text style={styles.infoLabel}>
-                      IMAGE STATUS
-                    </Text>
-
-                    <Text style={styles.infoValue}>
-                      {imageUri
-                        ? "Image selected and ready for review"
-                        : "Waiting for retinal image"}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.panelDivider} />
-
-              <View style={styles.workflowNote}>
-                <Text style={styles.workflowNoteTitle}>
-                  Workflow
-                </Text>
-
-                <Text style={styles.workflowNoteText}>
-                  Select the appropriate eye, review the image, then
-                  run screening. The output is intended to support
-                  clinician review.
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* AI analysis state */}
-          {loading && (
-            <View style={styles.analysisState}>
-              <View style={styles.analysisOrbArea}>
-                <Animated.View
-                  style={[
-                    styles.analysisOrbGlow,
-                    {
-                      transform: [
-                        {
-                          scale: pulse.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [1, 1.15],
-                          }),
-                        },
-                      ],
-                      opacity: pulse.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.45, 0.9],
-                      }),
-                    },
-                  ]}
-                />
-
-                <Animated.View
-                  style={[
-                    styles.analysisOrb,
-                    {
-                      transform: [
-                        {
-                          rotate: rotate.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [
-                              "0deg",
-                              "360deg",
-                            ],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                >
-                  <Text style={styles.analysisOrbText}>
-                    A
-                  </Text>
-                </Animated.View>
-              </View>
-
-              <View style={styles.analysisTextBlock}>
-                <Text style={styles.analysisEyebrow}>
-                  ARGUS IS WORKING
-                </Text>
-
-                <Text style={styles.analysisTitle}>
-                  {analysisStages[analysisStage].title}
-                </Text>
-
-                <Text style={styles.analysisStep}>
-                  {analysisStages[analysisStage].description}
-                </Text>
-              </View>
-
-              <View style={styles.analysisStages}>
-                {analysisStages.map((stage, index) => {
-                  const isComplete = index < analysisStage;
-                  const isActive = index === analysisStage;
-
-                  return (
-                    <React.Fragment key={stage.title}>
-                      <View style={styles.analysisStage}>
-                        <View
-                          style={[
-                            styles.analysisStageDot,
-                            isActive &&
-                            styles.analysisStageDotActive,
-                            isComplete &&
-                            styles.analysisStageDotComplete,
-                          ]}
-                        >
-                          {isComplete && (
-                            <Text
-                              style={
-                                styles.analysisStageCheck
-                              }
-                            >
-                              ✓
-                            </Text>
-                          )}
-                        </View>
-
-                        <Text
-                          style={[
-                            styles.analysisStageText,
-                            isActive &&
-                            styles.analysisStageTextActive,
-                            isComplete &&
-                            styles.analysisStageTextComplete,
-                          ]}
-                        >
-                          {stage.title}
-                        </Text>
-                      </View>
-
-                      {index < analysisStages.length - 1 && (
-                        <View
-                          style={[
-                            styles.analysisStageLine,
-                            index < analysisStage &&
-                            styles.analysisStageLineComplete,
-                          ]}
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </View>
+          <Text style={[styles.eyePanelState, uri && styles.eyePanelStateReady]}>{uri ? "IMAGE ADDED" : "NO IMAGE"}</Text>
+        </View>
+        <View style={styles.imageViewport}>
+          {uri ? (
+            <Image source={{ uri }} style={styles.fundusImage} resizeMode="contain" />
+          ) : (
+            <View style={styles.imagePlaceholder}>
+              <View style={styles.placeholderMark}><Text style={styles.placeholderMarkText}>+</Text></View>
+              <Text style={styles.placeholderTitle}>No image selected</Text>
+              <Text style={styles.placeholderCopy}>Choose this eye, then add a retinal fundus image.</Text>
             </View>
           )}
+        </View>
+        <Text style={styles.eyePanelFooter}>{uri ? "Image ready for review" : "Awaiting image"}</Text>
+      </Pressable>
+    );
+  };
 
-          {/* Screening result */}
-          {result &&
-            result.__typename === "PredictionResult" && (
-              <View style={styles.resultBox}>
-                <View style={styles.resultTopRow}>
-                  <View style={styles.resultHeader}>
-                    <Text style={styles.resultEyebrow}>
-                      SCREENING RESULT
-                    </Text>
+  return (
+    <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+      <View style={styles.screenHeader}>
+        <View>
+          <Text style={styles.eyebrow}>CLINICAL WORKSPACE</Text>
+          <Text style={styles.screenTitle}>Screening</Text>
+          <Text style={styles.screenSubtitle}>Retinal image assessment</Text>
+        </View>
+        <View style={styles.sessionPill}><Text style={styles.sessionPillText}>{sessionId}</Text></View>
+      </View>
 
-                    <Text style={styles.resultLabel}>
-                      {
-                        (result as PredictionResult)
-                          .predictedClass
-                      }
-                    </Text>
+      <View style={styles.patientBar}>
+        <View style={styles.patientBarMain}>
+          <Text style={styles.patientBarLabel}>PATIENT</Text>
+          <Text style={styles.patientBarName}>{selectedPatient?.username ?? "No patient selected"}</Text>
+          <Text style={styles.patientBarEmail}>{selectedPatient?.email ?? "Select a patient to associate this screening"}</Text>
+        </View>
+        <Pressable style={styles.secondaryButton} onPress={() => setPatientPickerOpen((open) => !open)} disabled={loading}>
+          <Text style={styles.secondaryButtonText}>{selectedPatient ? "Change patient" : "Select patient"}</Text>
+        </Pressable>
+      </View>
 
-                    <Text style={styles.resultMeta}>
-                      Record #{(result as PredictionResult).screeningRecordId} · {selectedPatient?.username ?? "Patient"} · {eye} eye
-                    </Text>
-                  </View>
-
-                  <View style={styles.resultStatusBadge}>
-                    <View style={styles.resultStatusDot} />
-
-                    <Text style={styles.resultStatusText}>
-                      ANALYSIS COMPLETE
-                    </Text>
-                  </View>
+      {patientPickerOpen && (
+        <View style={styles.patientPicker}>
+          <TextInput
+            value={patientSearch}
+            onChangeText={setPatientSearch}
+            placeholder="Search by username or email"
+            placeholderTextColor="#829194"
+            style={styles.patientSearchInput}
+            autoCapitalize="none"
+            editable={!loading}
+          />
+          {patientsLoading ? <Text style={styles.helperText}>Loading patients…</Text>
+            : patientsError ? <Text style={styles.errorText}>{patientsError}</Text>
+            : filteredPatients.length === 0 ? <Text style={styles.helperText}>No matching patient accounts.</Text>
+            : filteredPatients.slice(0, 8).map((patient) => (
+              <Pressable key={patient.id} style={styles.patientOption} onPress={() => {
+                setSelectedPatientId(patient.id);
+                setPatientPickerOpen(false);
+                setPatientSearch("");
+                setResult(null);
+                setResultEye(null);
+              }}>
+                <View style={styles.patientOptionTextWrap}>
+                  <Text style={styles.patientOptionName}>{patient.username}</Text>
+                  <Text style={styles.patientOptionEmail}>{patient.email || "No email provided"}</Text>
                 </View>
+                <Text style={styles.patientOptionAction}>SELECT</Text>
+              </Pressable>
+            ))}
+        </View>
+      )}
 
-                <View style={styles.primaryConfidence}>
-                  <View style={styles.primaryConfidenceHeader}>
-                    <View>
-                      <Text
-                        style={styles.primaryConfidenceLabel}
-                      >
-                        MODEL CONFIDENCE
-                      </Text>
+      <View style={[styles.workspace, compact && styles.workspaceCompact]}>
+        <View style={[styles.toolRail, compact && styles.toolRailCompact]}>
+          <Text style={styles.toolRailLabel}>IMAGE TOOLS</Text>
+          <Pressable style={[styles.toolButton, compact && styles.toolButtonCompact]} onPress={chooseGalleryImage} disabled={loading}>
+            <Text style={styles.toolButtonGlyph}>＋</Text><Text style={styles.toolButtonText}>Select</Text>
+          </Pressable>
+          {Platform.OS !== "web" && (
+            <Pressable style={[styles.toolButton, compact && styles.toolButtonCompact]} onPress={captureImage} disabled={loading}>
+              <Text style={styles.toolButtonGlyph}>◉</Text><Text style={styles.toolButtonText}>Capture</Text>
+            </Pressable>
+          )}
+          <Pressable style={[styles.toolButton, compact && styles.toolButtonCompact, !activeImageUri && styles.toolButtonDisabled]} onPress={resetCurrentImage} disabled={!activeImageUri || loading}>
+            <Text style={styles.toolButtonGlyph}>×</Text><Text style={styles.toolButtonText}>Clear</Text>
+          </Pressable>
+          <View style={styles.toolDivider} />
+          <Text style={styles.activeEyeLabel}>{activeEye.toUpperCase()}</Text>
+        </View>
 
-                      <Text
-                        style={
-                          styles.primaryConfidenceDescription
-                        }
-                      >
-                        Confidence associated with the predicted
-                        screening class.
-                      </Text>
-                    </View>
-
-                    <Text
-                      style={styles.primaryConfidenceValue}
-                    >
-                      {(
-                        (result as PredictionResult).confidence *
-                        100
-                      ).toFixed(1)}
-                      %
-                    </Text>
-                  </View>
-
-                  <View style={styles.primaryConfidenceTrack}>
-                    <View
-                      style={[
-                        styles.primaryConfidenceFill,
-                        {
-                          width: `${Math.max(
-                            0,
-                            Math.min(
-                              100,
-                              (result as PredictionResult)
-                                .confidence * 100
-                            )
-                          )}%`,
-                        },
-                      ]}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.secondaryProbabilities}>
-                  <Text
-                    style={
-                      styles.secondaryProbabilitiesLabel
-                    }
-                  >
-                    OTHER MODEL PROBABILITIES
-                  </Text>
-
-                  <View style={styles.probabilityInlineList}>
-                    {(result as PredictionResult).allProbabilities
-                      .filter(
-                        (p) =>
-                          p.label !==
-                          (result as PredictionResult)
-                            .predictedClass
-                      )
-                      .map((p) => (
-                        <View
-                          key={p.label}
-                          style={
-                            styles.probabilityInlineItem
-                          }
-                        >
-                          <Text
-                            style={
-                              styles.probabilityInlineName
-                            }
-                          >
-                            {p.label}
-                          </Text>
-
-                          <Text
-                            style={
-                              styles.probabilityInlineValue
-                            }
-                          >
-                            {(p.probability * 100).toFixed(1)}%
-                          </Text>
-                        </View>
-                      ))}
-                  </View>
-                </View>
-
-                <View style={styles.clinicalReview}>
-                  <View style={styles.clinicalReviewHeading}>
-                    <Text style={styles.clinicalReviewTitle}>
-                      Clinical review
-                    </Text>
-
-                    <Text
-                      style={styles.clinicalReviewEyebrow}
-                    >
-                      DECISION SUPPORT
-                    </Text>
-                  </View>
-
-                  <Text style={styles.clinicalReviewText}>
-                    Review the retinal image together with the
-                    screening output and relevant clinical
-                    information before making any clinical decision.
-                  </Text>
-                </View>
-
-                <View style={styles.resultActions}>
-                  <View style={styles.resultActionPrimary}>
-                    <AppButton
-                      title="Screen another image"
-                      onPress={reset}
-                    />
-                  </View>
-
-                  <View style={styles.resultActionSecondary}>
-                    <AppButton
-                      title="Keep this result"
-                      variant="secondary"
-                      onPress={() => { }}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
-
-          {/* Error */}
-          {result &&
-            result.__typename === "PredictionError" && (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorTitle}>
-                  Screening could not be completed
-                </Text>
-
-                <Text style={styles.errorText}>
-                  {(result as PredictionError).message}
-                </Text>
-
-                <View style={styles.errorAction}>
-                  <AppButton
-                    title="Try again"
-                    onPress={analyze}
-                    disabled={!imageUri || loading}
-                  />
-                </View>
-              </View>
-            )}
-
-          <View style={styles.disclaimerBox}>
-            <Text style={styles.disclaimerText}>
-              Argus provides decision-support information only.
-              Results should be reviewed by a qualified clinician
-              and should not be used as a standalone clinical
-              diagnosis.
-            </Text>
-          </View>
+        <View style={[styles.eyePanels, compact && styles.eyePanelsCompact]}>
+          {renderEyePanel("Right", rightImageUri)}
+          {renderEyePanel("Left", leftImageUri)}
         </View>
       </View>
+
+      <View style={styles.actionBar}>
+        <View style={styles.actionBarCopy}>
+          <Text style={styles.actionBarTitle}>{activeImageUri ? `${activeEye} eye image selected` : `Select an image for the ${activeEye.toLowerCase()} eye`}</Text>
+          <Text style={styles.actionBarHint}>Each screening analyzes one eye image at a time.</Text>
+        </View>
+        <Pressable style={[styles.primaryButton, (!activeImageUri || !selectedPatientId || loading) && styles.primaryButtonDisabled]} onPress={analyze} disabled={!activeImageUri || !selectedPatientId || loading}>
+          <Text style={styles.primaryButtonText}>{loading ? "Analyzing…" : "Run screening"}</Text>
+        </Pressable>
+      </View>
+
+      {loading && <View style={styles.processingBar}><View style={styles.processingDot} /><Text style={styles.helperText}>Analyzing the {activeEye.toLowerCase()} eye image…</Text></View>}
+
+      <View style={styles.detailCard}>
+        <View style={styles.tabBar}>
+          <Pressable onPress={() => setActiveTab("summary")} style={[styles.tab, activeTab === "summary" && styles.tabActive]}>
+            <Text style={[styles.tabText, activeTab === "summary" && styles.tabTextActive]}>Analysis summary</Text>
+          </Pressable>
+          <Pressable onPress={() => setActiveTab("details")} style={[styles.tab, activeTab === "details" && styles.tabActive]}>
+            <Text style={[styles.tabText, activeTab === "details" && styles.tabTextActive]}>Image details</Text>
+          </Pressable>
+        </View>
+
+        {activeTab === "summary" ? (
+          <View style={styles.tabContent}>
+            {result && resultEye ? (
+              <>
+                {result.__typename === "PredictionResult" ? (
+                  <>
+                    <View style={styles.resultHeader}>
+                      <View>
+                        <Text style={styles.resultEyebrow}>SCREENING RESULT · {resultEye.toUpperCase()} EYE</Text>
+                        <Text style={styles.resultClass}>{(result as PredictionResult).predictedClass}</Text>
+                        <Text style={styles.resultMeta}>Record #{(result as PredictionResult).screeningRecordId} · {selectedPatient?.username ?? "Patient"}</Text>
+                      </View>
+                      <View style={styles.confidenceBlock}>
+                        <Text style={styles.confidenceValue}>{(((result as PredictionResult).confidence) * 100).toFixed(1)}%</Text>
+                        <Text style={styles.confidenceLabel}>CONFIDENCE</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.probabilityHeading}>Probability breakdown</Text>
+                    {(result as PredictionResult).allProbabilities.map((item) => (
+                      <View key={item.label} style={styles.probabilityRow}>
+                        <Text style={styles.probabilityName}>{item.label}</Text>
+                        <View style={styles.probabilityTrack}><View style={[styles.probabilityFill, { width: `${Math.max(0, Math.min(100, item.probability * 100))}%` }]} /></View>
+                        <Text style={styles.probabilityValue}>{(item.probability * 100).toFixed(1)}%</Text>
+                      </View>
+                    ))}
+                    <Text style={styles.disclaimer}>Decision-support output only. Review the image and relevant clinical information before making a clinical decision.</Text>
+                  </>
+                ) : (
+                  <View style={styles.errorPanel}>
+                    <Text style={styles.errorTitle}>Screening could not be completed</Text>
+                    <Text style={styles.errorText}>{(result as PredictionError).message}</Text>
+                    <Pressable onPress={analyze} disabled={!activeImageUri || loading} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Try again</Text></Pressable>
+                  </View>
+                )}
+              </>
+            ) : (
+              <View style={styles.emptySummary}>
+                <Text style={styles.emptySummaryTitle}>Analysis summary</Text>
+                <Text style={styles.helperText}>The screening result and original model probability breakdown will appear here after analysis.</Text>
+              </View>
+            )}
+          </View>
+        ) : (
+          <View style={styles.tabContent}>
+            <View style={styles.detailGrid}>
+              <View style={styles.detailItem}><Text style={styles.detailLabel}>PATIENT</Text><Text style={styles.detailValue}>{selectedPatient?.username ?? "Not selected"}</Text></View>
+              <View style={styles.detailItem}><Text style={styles.detailLabel}>RIGHT EYE</Text><Text style={styles.detailValue}>{rightImageUri ? "Image selected" : "No image"}</Text></View>
+              <View style={styles.detailItem}><Text style={styles.detailLabel}>LEFT EYE</Text><Text style={styles.detailValue}>{leftImageUri ? "Image selected" : "No image"}</Text></View>
+              <View style={styles.detailItem}><Text style={styles.detailLabel}>ACTIVE EYE</Text><Text style={styles.detailValue}>{activeEye}</Text></View>
+            </View>
+          </View>
+        )}
+      </View>
+      <Text style={styles.footerDisclaimer}>Argus supports clinical review; it does not replace professional judgment.</Text>
     </ScrollView>
   );
 }
