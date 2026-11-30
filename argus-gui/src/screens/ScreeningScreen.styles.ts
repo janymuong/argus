@@ -10,14 +10,14 @@ export const screeningStyles = StyleSheet.create({
   page: {
     flexGrow: 1,
     backgroundColor: colors.background,
-    padding: spacing.lg,
+    padding: spacing.md,
   },
 
   shell: {
     width: "100%",
     maxWidth: 1500,
     alignSelf: "center",
-    gap: spacing.lg,
+    gap: spacing.md,
   },
 
   /*
@@ -31,8 +31,8 @@ export const screeningStyles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
+    borderRadius: radii.md,
+    padding: spacing.md,
   },
 
   workspaceHeader: {
@@ -626,8 +626,8 @@ export const screeningStyles = StyleSheet.create({
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
+    borderRadius: radii.md,
+    padding: spacing.md,
   },
 
   resultTopRow: {

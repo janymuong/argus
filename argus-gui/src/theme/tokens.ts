@@ -11,29 +11,29 @@
  */
 
 export const colors = {
-  // Restrained, natural clinical palette: ink, slate, and muted teal.
-  primary: "#648F92",
-  primaryDark: "#18292D",
-  accent: "#B89B69",
+  // Brand / clinical primary
+  primary: "#438B8D",
+  primaryDark: "#183036",
+  accent: "#B28A50",
 
   // Surfaces
   background: "#10191C",
-  surface: "#182326",
-  surfaceMuted: "#202D30",
+  surface: "#172327",
+  surfaceMuted: "#1D2B2F",
 
   // Text
   textPrimary: "#E2E9E9",
   textSecondary: "#9AA9AB",
   textOnPrimary: "#FFFFFF",
 
-  // Feedback colors are reserved for actual states, not decoration.
-  success: "#719B83",
-  successBg: "#202E29",
+  // Feedback
+  success: "#63947E",
+  successBg: "#20352D",
 
-  error: "#B87878",
-  errorBg: "#302324",
+  error: "#B96D70",
+  errorBg: "#382527",
 
-  border: "#2C3A3D",
+  border: "#2A3A3D",
 };
 
 export const spacing = {

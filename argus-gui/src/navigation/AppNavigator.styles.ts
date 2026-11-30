@@ -9,7 +9,7 @@ const styles = StyleSheet.create({
         backgroundColor: colors.background,
     },
     sidebar: {
-        width: 232,
+        width: 244,
         height: "100%",
         backgroundColor: colors.surface,
         borderRightWidth: 1,
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
         gap: spacing.sm,
     },
     sidebarItemActive: {
-        backgroundColor: colors.primaryDark,
+        backgroundColor: colors.surfaceMuted,
         borderWidth: 1,
         borderColor: colors.border,
     },
