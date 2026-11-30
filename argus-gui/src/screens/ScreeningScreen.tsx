@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Image,
   Platform,
@@ -39,8 +39,9 @@ export default function ScreeningScreen({
   const [leftImageUri, setLeftImageUri] = useState<string | null>(null);
   const [rightImageUri, setRightImageUri] = useState<string | null>(null);
   const [activeEye, setActiveEye] = useState<EyeSelection>("Right");
-  const [result, setResult] = useState<PredictResponse | null>(null);
-  const [resultEye, setResultEye] = useState<EyeSelection | null>(null);
+  const [rightResult, setRightResult] = useState<PredictResponse | null>(null);
+  const [leftResult, setLeftResult] = useState<PredictResponse | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [patients, setPatients] = useState<PatientOption[]>(
     initialPatient ? [initialPatient] : [],
@@ -54,13 +55,10 @@ export default function ScreeningScreen({
   const [patientPickerOpen, setPatientPickerOpen] = useState(!initialPatient);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("summary");
 
-  const sessionId = useMemo(() => {
-    const suffix = Math.floor(1000 + Math.random() * 9000);
-    return `ARG-${suffix}`;
-  }, []);
-
   const activeImageUri = activeEye === "Right" ? rightImageUri : leftImageUri;
+  const activeResult = activeEye === "Right" ? rightResult : leftResult;
   const selectedPatient = patients.find((patient) => patient.id === selectedPatientId) ?? null;
+  const screeningComplete = (!rightImageUri || rightResult?.__typename === "PredictionResult") && (!leftImageUri || leftResult?.__typename === "PredictionResult");
   const filteredPatients = patients.filter((patient) => {
     const term = patientSearch.trim().toLowerCase();
     return !term || patient.username.toLowerCase().includes(term) || patient.email.toLowerCase().includes(term);
@@ -99,15 +97,26 @@ export default function ScreeningScreen({
     setPatientPickerOpen(false);
     setLeftImageUri(null);
     setRightImageUri(null);
-    setResult(null);
-    setResultEye(null);
+    setRightResult(null);
+    setLeftResult(null);
+    setSessionId(null);
   }, [initialPatient]);
 
   const setActiveImage = (uri: string | null) => {
+    const currentEyeResult = activeEye === "Right" ? rightResult : leftResult;
+    if (currentEyeResult?.__typename === "PredictionResult") {
+      // Replacing an eye that already has a persisted result starts a new
+      // encounter, so old and new images are never mixed in one session.
+      setRightResult(null);
+      setLeftResult(null);
+      setSessionId(null);
+    } else if (activeEye === "Right") {
+      setRightResult(null);
+    } else {
+      setLeftResult(null);
+    }
     if (activeEye === "Right") setRightImageUri(uri);
     else setLeftImageUri(uri);
-    setResult(null);
-    setResultEye(null);
   };
 
   const chooseGalleryImage = async () => {
@@ -135,31 +144,54 @@ export default function ScreeningScreen({
   };
 
   const analyze = async () => {
-    if (!activeImageUri || loading) return;
+    if (loading || (!rightImageUri && !leftImageUri)) return;
     if (!selectedPatientId) {
-      setResult({ __typename: "PredictionError", message: "Select a patient before running the screening." });
-      setResultEye(activeEye);
-      setActiveTab("summary");
+      alert("Select a patient before running the screening.");
       return;
     }
     if (!accessToken) {
-      setResult({ __typename: "PredictionError", message: "Your session has expired. Please sign in again." });
-      setResultEye(activeEye);
-      setActiveTab("summary");
+      alert("Your session has expired. Please sign in again.");
       return;
     }
 
     setLoading(true);
-    setResult(null);
-    setResultEye(activeEye);
+    setActiveTab("summary");
+
+    // One user action processes every selected eye. The first successful
+    // upload creates the session; the second joins that same session. A
+    // successful eye is skipped on retry if the other eye failed.
+    let currentSessionId = sessionId;
+    let processingEye: "right" | "left" = rightImageUri && rightResult?.__typename !== "PredictionResult" ? "right" : "left";
     try {
-      const response = await runPrediction(activeImageUri, accessToken, selectedPatientId);
-      setResult(response);
-      setActiveTab("summary");
+      if (rightImageUri && rightResult?.__typename !== "PredictionResult") {
+        processingEye = "right";
+        const rightResponse = await runPrediction(
+          rightImageUri, accessToken, selectedPatientId, "OD", currentSessionId,
+        );
+        setRightResult(rightResponse);
+        if (rightResponse.__typename === "PredictionError") return;
+        currentSessionId = rightResponse.sessionId;
+        setSessionId(currentSessionId);
+      }
+
+      if (leftImageUri && leftResult?.__typename !== "PredictionResult") {
+        processingEye = "left";
+        const leftResponse = await runPrediction(
+          leftImageUri, accessToken, selectedPatientId, "OS", currentSessionId,
+        );
+        setLeftResult(leftResponse);
+        if (leftResponse.__typename === "PredictionResult") {
+          currentSessionId = leftResponse.sessionId;
+          setSessionId(currentSessionId);
+        }
+      }
     } catch (error: any) {
-      setResult({ __typename: "PredictionError", message: error?.message ?? "Request failed." });
-      setResultEye(activeEye);
-      setActiveTab("summary");
+      const failure: PredictResponse = {
+        __typename: "PredictionError",
+        message: error?.message ?? "The screening request failed.",
+      };
+      if (processingEye === "right") setRightResult(failure);
+      else setLeftResult(failure);
     } finally {
       setLoading(false);
     }
@@ -206,7 +238,7 @@ export default function ScreeningScreen({
             </View>
           )}
         </View>
-        <Text style={styles.eyePanelFooter}>{uri ? "Image ready for review" : "Awaiting image"}</Text>
+        <Text style={styles.eyePanelFooter}>{uri ? (eye === "Right" ? rightResult : leftResult)?.__typename === "PredictionResult" ? "Analysis complete" : "Image ready for analysis" : "Awaiting image"}</Text>
       </Pressable>
     );
   };
@@ -219,7 +251,7 @@ export default function ScreeningScreen({
           <Text style={styles.screenTitle}>Screening</Text>
           <Text style={styles.screenSubtitle}>Retinal image assessment</Text>
         </View>
-        <View style={styles.sessionPill}><Text style={styles.sessionPillText}>{sessionId}</Text></View>
+        <View style={styles.sessionPill}><Text style={styles.sessionPillText}>{sessionId ? `SESSION #${sessionId}` : "NEW SCREENING"}</Text></View>
       </View>
 
       <View style={styles.patientBar}>
@@ -252,8 +284,11 @@ export default function ScreeningScreen({
                 setSelectedPatientId(patient.id);
                 setPatientPickerOpen(false);
                 setPatientSearch("");
-                setResult(null);
-                setResultEye(null);
+                setRightImageUri(null);
+                setLeftImageUri(null);
+                setRightResult(null);
+                setLeftResult(null);
+                setSessionId(null);
               }}>
                 <View style={styles.patientOptionTextWrap}>
                   <Text style={styles.patientOptionName}>{patient.username}</Text>
@@ -291,15 +326,15 @@ export default function ScreeningScreen({
 
       <View style={styles.actionBar}>
         <View style={styles.actionBarCopy}>
-          <Text style={styles.actionBarTitle}>{activeImageUri ? `${activeEye} eye image selected` : `Select an image for the ${activeEye.toLowerCase()} eye`}</Text>
-          <Text style={styles.actionBarHint}>Each screening analyzes one eye image at a time.</Text>
+          <Text style={styles.actionBarTitle}>{rightImageUri && leftImageUri ? "Both eye images ready" : rightImageUri ? "Right eye image ready" : leftImageUri ? "Left eye image ready" : "Add at least one eye image"}</Text>
+          <Text style={styles.actionBarHint}>Run once to analyze the selected eye images in one screening session.</Text>
         </View>
-        <Pressable style={[styles.primaryButton, (!activeImageUri || !selectedPatientId || loading) && styles.primaryButtonDisabled]} onPress={analyze} disabled={!activeImageUri || !selectedPatientId || loading}>
-          <Text style={styles.primaryButtonText}>{loading ? "Analyzing…" : "Run screening"}</Text>
+        <Pressable style={[styles.primaryButton, ((!rightImageUri && !leftImageUri) || !selectedPatientId || loading || screeningComplete) && styles.primaryButtonDisabled]} onPress={analyze} disabled={(!rightImageUri && !leftImageUri) || !selectedPatientId || loading || screeningComplete}>
+          <Text style={styles.primaryButtonText}>{loading ? "Analyzing eyes…" : "Run screening"}</Text>
         </Pressable>
       </View>
 
-      {loading && <View style={styles.processingBar}><View style={styles.processingDot} /><Text style={styles.helperText}>Analyzing the {activeEye.toLowerCase()} eye image…</Text></View>}
+      {loading && <View style={styles.processingBar}><View style={styles.processingDot} /><Text style={styles.helperText}>Analyzing selected eye images in this screening session…</Text></View>}
 
       <View style={styles.detailCard}>
         <View style={styles.tabBar}>
@@ -313,45 +348,41 @@ export default function ScreeningScreen({
 
         {activeTab === "summary" ? (
           <View style={styles.tabContent}>
-            {result && resultEye ? (
-              <>
-                {result.__typename === "PredictionResult" ? (
+            <View style={styles.combinedResultsHeader}>
+              <Text style={styles.emptySummaryTitle}>Screening results</Text>
+              <Text style={styles.helperText}>{sessionId ? `One screening session · #${sessionId}` : "Results for each selected eye will appear here."}</Text>
+            </View>
+            {([ { eye: "Right", side: "OD", result: rightResult }, { eye: "Left", side: "OS", result: leftResult } ] as const).filter(item => (item.eye === "Right" ? rightImageUri : leftImageUri) || item.result).map(({ eye, side, result }) => (
+              <View key={side} style={styles.eyeResultCard}>
+                <Text style={styles.resultEyebrow}>{eye.toUpperCase()} EYE · {side}</Text>
+                {!result ? (
+                  <Text style={styles.helperText}>{loading ? "Waiting for analysis…" : "Image selected; awaiting screening."}</Text>
+                ) : result.__typename === "PredictionResult" ? (
                   <>
                     <View style={styles.resultHeader}>
-                      <View>
-                        <Text style={styles.resultEyebrow}>SCREENING RESULT · {resultEye.toUpperCase()} EYE</Text>
-                        <Text style={styles.resultClass}>{(result as PredictionResult).predictedClass}</Text>
-                        <Text style={styles.resultMeta}>Record #{(result as PredictionResult).screeningRecordId} · {selectedPatient?.username ?? "Patient"}</Text>
+                      <View style={styles.resultMainCopy}>
+                        <Text style={styles.resultClass}>{result.predictedClass}</Text>
+                        <Text style={styles.resultMeta}>Record #{result.screeningRecordId} · {selectedPatient?.username ?? "Patient"}</Text>
                       </View>
                       <View style={styles.confidenceBlock}>
-                        <Text style={styles.confidenceValue}>{(((result as PredictionResult).confidence) * 100).toFixed(1)}%</Text>
+                        <Text style={styles.confidenceValue}>{(result.confidence * 100).toFixed(1)}%</Text>
                         <Text style={styles.confidenceLabel}>CONFIDENCE</Text>
                       </View>
                     </View>
-                    <Text style={styles.probabilityHeading}>Probability breakdown</Text>
-                    {(result as PredictionResult).allProbabilities.map((item) => (
-                      <View key={item.label} style={styles.probabilityRow}>
-                        <Text style={styles.probabilityName}>{item.label}</Text>
-                        <View style={styles.probabilityTrack}><View style={[styles.probabilityFill, { width: `${Math.max(0, Math.min(100, item.probability * 100))}%` }]} /></View>
-                        <Text style={styles.probabilityValue}>{(item.probability * 100).toFixed(1)}%</Text>
-                      </View>
-                    ))}
-                    <Text style={styles.disclaimer}>Decision-support output only. Review the image and relevant clinical information before making a clinical decision.</Text>
+                    <Text style={styles.probabilityHeading}>Model probabilities: {result.allProbabilities.map(item => `${item.label} ${(item.probability * 100).toFixed(1)}%`).join(" · ")}</Text>
                   </>
                 ) : (
                   <View style={styles.errorPanel}>
-                    <Text style={styles.errorTitle}>Screening could not be completed</Text>
-                    <Text style={styles.errorText}>{(result as PredictionError).message}</Text>
-                    <Pressable onPress={analyze} disabled={!activeImageUri || loading} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Try again</Text></Pressable>
+                    <Text style={styles.errorTitle}>This eye could not be analyzed</Text>
+                    <Text style={styles.errorText}>{result.message}</Text>
                   </View>
                 )}
-              </>
-            ) : (
-              <View style={styles.emptySummary}>
-                <Text style={styles.emptySummaryTitle}>Analysis summary</Text>
-                <Text style={styles.helperText}>The screening result and original model probability breakdown will appear here after analysis.</Text>
               </View>
+            ))}
+            {!rightImageUri && !leftImageUri && !rightResult && !leftResult && (
+              <View style={styles.emptySummary}><Text style={styles.helperText}>Add a right-eye image, left-eye image, or both. One Run screening action will process all selected images.</Text></View>
             )}
+            <Text style={styles.disclaimer}>Decision-support output only. Review each image and relevant clinical information before making a clinical decision.</Text>
           </View>
         ) : (
           <View style={styles.tabContent}>

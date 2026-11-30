@@ -119,10 +119,12 @@ export default function ScreeningHistoryScreen() {
 
     const exportCsv = () => {
         if (Platform.OS !== "web") return;
-        const headers = ["Record ID", "Date", "Patient", "Clinician", "Finding", "Confidence", "Review status", "Follow-up required"];
+        const headers = ["Session ID", "Record ID", "Eye", "Date", "Patient", "Clinician", "Finding", "Confidence", "Review status", "Follow-up required"];
         const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
         const rows = filteredRecords.map((record) => [
+            record.sessionId ?? "Legacy",
             record.id,
+            record.eyeSide,
             record.createdAt,
             record.patientUsername,
             record.clinicianUsername,
@@ -189,6 +191,7 @@ export default function ScreeningHistoryScreen() {
                         <Text style={styles.mobileLabel}>DATE / TIME</Text>
                         <Text style={styles.dateText}>{formatDate(record.createdAt)}</Text>
                         <Text style={styles.timeText}>{formatTime(record.createdAt)}</Text>
+                        {record.sessionId && <Text style={styles.timeText}>Session #{record.sessionId}</Text>}
                     </View>
                     {!isPatient && (
                         <View style={styles.personCell}>
@@ -199,6 +202,7 @@ export default function ScreeningHistoryScreen() {
                     <View style={styles.findingCell}>
                         <Text style={styles.mobileLabel}>FINDING</Text>
                         <Text style={styles.findingText}>{record.predictedClass || "Unclassified"}</Text>
+                        <Text style={styles.confidenceText}>{record.eyeSide === "OD" ? "Right eye (OD)" : record.eyeSide === "OS" ? "Left eye (OS)" : "Eye not specified"}</Text>
                         <Text style={styles.confidenceText}>{percentage(record.confidence)} confidence</Text>
                     </View>
                     {!isPatient && (
@@ -226,17 +230,16 @@ export default function ScreeningHistoryScreen() {
                         <View style={styles.detailGrid}>
                             <View style={styles.detailPanel}>
                                 <Text style={styles.detailHeading}>SCREENING DETAILS</Text>
+                                <Text style={styles.detailLabel}>Screening session</Text>
+                                <Text style={styles.detailValue}>{record.sessionId ? `#${record.sessionId}` : "Legacy record"}</Text>
+                                <Text style={styles.detailLabel}>Eye</Text>
+                                <Text style={styles.detailValue}>{record.eyeSide === "OD" ? "Right (OD)" : record.eyeSide === "OS" ? "Left (OS)" : "Not specified"}</Text>
                                 <Text style={styles.detailLabel}>Record ID</Text>
                                 <Text style={styles.detailValue}>{record.id}</Text>
                                 <Text style={styles.detailLabel}>Model confidence</Text>
                                 <Text style={styles.detailValue}>{percentage(record.confidence)}</Text>
                                 <Text style={styles.detailLabel}>Model probabilities</Text>
-                                {record.allProbabilities.map((item) => (
-                                    <View key={item.label} style={styles.probabilityRow}>
-                                        <Text style={styles.probabilityLabel}>{item.label}</Text>
-                                        <Text style={styles.probabilityValue}>{percentage(item.probability)}</Text>
-                                    </View>
-                                ))}
+                                <Text style={styles.reviewMeta}>{record.allProbabilities.map((item) => `${item.label} ${percentage(item.probability)}`).join(" · ")}</Text>
                             </View>
                             <View style={styles.detailPanel}>
                                 <Text style={styles.detailHeading}>CLINICAL REVIEW</Text>
@@ -297,7 +300,7 @@ export default function ScreeningHistoryScreen() {
             {!loading && !error && (
                 <View style={styles.summaryGrid}>
                     <View style={styles.summaryCard}>
-                        <Text style={styles.summaryValue}>{records.length}</Text>
+                        <Text style={styles.summaryValue}>{new Set(records.map((record) => record.sessionId ?? `legacy-${record.id}`)).size}</Text>
                         <Text style={styles.summaryLabel}>TOTAL SCREENINGS</Text>
                     </View>
                     <View style={styles.summaryCard}>

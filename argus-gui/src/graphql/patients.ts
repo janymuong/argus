@@ -15,6 +15,8 @@ const PATIENT_DETAIL_QUERY = `
             email
             screeningRecords {
                 id
+                sessionId
+                eyeSide
                 patientUsername
                 clinicianUsername
                 predictedClass

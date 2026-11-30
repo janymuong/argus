@@ -61,6 +61,11 @@ export default function PatientOverviewScreen() {
     }, [accessToken]);
 
     const latest = records.length > 0 ? records[0] : null;
+    const latestSessionRecords = latest
+        ? records.filter((record) => latest.sessionId
+            ? record.sessionId === latest.sessionId
+            : record.id === latest.id)
+        : [];
 
     const formatDate = (value?: string | null) => {
         if (!value) return "—";
@@ -151,63 +156,55 @@ export default function PatientOverviewScreen() {
                         </>
                     ) : (
                         <>
-                            <Text style={styles.screeningTitle}>
-                                {latest.predictedClass}
-                            </Text>
-
-                            <Text style={styles.confidenceText}>
-                                Model confidence: {percent(latest.confidence)}
-                            </Text>
-
                             <Text style={styles.screeningCopy}>
                                 Screening date: {formatDate(latest.createdAt)}
                             </Text>
-
-                            <View style={styles.reviewPanel}>
-                                <Text style={styles.cardEyebrow}>CLINICAL REVIEW</Text>
-
-                                <Text
-                                    style={[
-                                        styles.reviewStatus,
-                                        latest.isReviewed
-                                            ? styles.reviewStatusDone
-                                            : styles.reviewStatusPending,
-                                    ]}
-                                >
-                                    {latest.isReviewed
-                                        ? "Reviewed by your clinician"
-                                        : "Awaiting clinician review"}
-                                </Text>
-
-                                {latest.isReviewed ? (
-                                    <Text style={styles.assessmentText}>
-                                        {latest.clinicalAssessment ||
-                                            "Your clinician has completed the review."}
+                            {latestSessionRecords.map((record) => (
+                                <View key={record.id} style={styles.reviewPanel}>
+                                    <Text style={styles.cardEyebrow}>
+                                        {record.eyeSide === "OD" ? "RIGHT EYE (OD)" : record.eyeSide === "OS" ? "LEFT EYE (OS)" : "EYE NOT SPECIFIED"}
                                     </Text>
-                                ) : (
+                                    <Text style={styles.screeningTitle}>{record.predictedClass}</Text>
+                                    <Text style={styles.confidenceText}>
+                                        Model confidence: {percent(record.confidence)}
+                                    </Text>
                                     <Text style={styles.reviewDetail}>
-                                        Your clinician's assessment will appear
-                                        here once the review is complete.
+                                        Model probabilities: {record.allProbabilities.map((item) => `${item.label} ${percent(item.probability)}`).join(" · ")}
                                     </Text>
-                                )}
-
-                                {latest.isReviewed && (
-                                    <>
-                                        <Text style={styles.reviewDetail}>
-                                            Follow-up:{" "}
-                                            {latest.followUpRequired
-                                                ? "Recommended"
-                                                : "Not indicated"}
+                                    <View style={styles.reviewPanel}>
+                                        <Text style={styles.cardEyebrow}>CLINICAL REVIEW</Text>
+                                        <Text
+                                            style={[
+                                                styles.reviewStatus,
+                                                record.isReviewed ? styles.reviewStatusDone : styles.reviewStatusPending,
+                                            ]}
+                                        >
+                                            {record.isReviewed ? "Reviewed by your clinician" : "Awaiting clinician review"}
                                         </Text>
-
-                                        {latest.reviewedAt && (
+                                        {record.isReviewed ? (
+                                            <Text style={styles.assessmentText}>
+                                                {record.clinicalAssessment || "Your clinician has completed the review."}
+                                            </Text>
+                                        ) : (
                                             <Text style={styles.reviewDetail}>
-                                                Review date: {formatDate(latest.reviewedAt)}
+                                                Your clinician's assessment will appear here once the review is complete.
                                             </Text>
                                         )}
-                                    </>
-                                )}
-                            </View>
+                                        {record.isReviewed && (
+                                            <>
+                                                <Text style={styles.reviewDetail}>
+                                                    Follow-up: {record.followUpRequired ? "Recommended" : "Not indicated"}
+                                                </Text>
+                                                {record.reviewedAt && (
+                                                    <Text style={styles.reviewDetail}>
+                                                        Review date: {formatDate(record.reviewedAt)}
+                                                    </Text>
+                                                )}
+                                            </>
+                                        )}
+                                    </View>
+                                </View>
+                            ))}
                         </>
                     )}
                 </View>

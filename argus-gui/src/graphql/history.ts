@@ -2,6 +2,8 @@ import { API_URL } from "./predict";
 
 export type ScreeningHistoryRecord = {
     id: string;
+    sessionId: string | null;
+    eyeSide: "OD" | "OS" | "UNSPECIFIED";
     patientUsername: string;
     clinicianUsername: string;
     predictedClass: string;
@@ -22,6 +24,8 @@ const SCREENING_HISTORY_QUERY = `
   query ScreeningHistory {
     screeningHistory {
       id
+      sessionId
+      eyeSide
       patientUsername
       clinicianUsername
       predictedClass

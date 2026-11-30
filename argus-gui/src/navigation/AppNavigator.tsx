@@ -499,7 +499,10 @@ function ClinicianShell({
           ) : activeSection === "Patients" ? (
             <PatientsScreen onStartScreening={startScreeningForPatient} />
           ) : (
-            <OverviewScreen onOpenScreening={goScreening} onOpenHistory={goHistory} onOpenPatients={goPatients} />
+            <OverviewScreen
+              onOpenScreening={goScreening}
+              onOpenHistory={goHistory}
+            />
           )}
         </View>
       </View>

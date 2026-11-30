@@ -15,11 +15,13 @@ const isWeb = typeof window !== "undefined";
 export const API_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}/graphql/`;
 
 export const PREDICT_MUTATION = `
-  mutation Predict($file: Upload!, $patientId: ID!) {
-    predict(image: $file, patientId: $patientId) {
+  mutation Predict($file: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID) {
+    predict(image: $file, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId) {
       __typename
       ... on PredictionResult {
         screeningRecordId
+        sessionId
+        eyeSide
         predictedClass
         confidence
         allProbabilities {
@@ -37,6 +39,8 @@ export const PREDICT_MUTATION = `
 export type PredictionResult = {
   __typename: "PredictionResult";
   screeningRecordId: string;
+  sessionId: string;
+  eyeSide: "OD" | "OS" | "UNSPECIFIED";
   predictedClass: string;
   confidence: number;
   allProbabilities: { label: string; probability: number }[];
@@ -104,6 +108,8 @@ export async function runPrediction(
   imageUri: string,
   accessToken: string,
   patientId: string,
+  eyeSide: "OD" | "OS",
+  sessionId: string | null,
 ): Promise<PredictResponse> {
   const formData = new FormData();
 
@@ -111,7 +117,7 @@ export async function runPrediction(
     "operations",
     JSON.stringify({
       query: PREDICT_MUTATION,
-      variables: { file: null, patientId },
+      variables: { file: null, patientId, eyeSide, sessionId },
     })
   );
   formData.append("map", JSON.stringify({ "0": ["variables.file"] }));
