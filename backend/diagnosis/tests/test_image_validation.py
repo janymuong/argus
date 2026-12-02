@@ -9,7 +9,16 @@ from diagnosis.schema import _read_valid_screening_image
 
 def make_image_bytes(image_format="JPEG", size=(128, 128), frames=1):
     output = BytesIO()
-    images = [Image.new("RGB", size, color=(120, 80, 40)) for _ in range(frames)]
+
+    images = [
+        Image.new(
+            "RGB",
+            size,
+            color=(120 + i * 40, 80, 40),
+        )
+        for i in range(frames)
+    ]
+
     if frames > 1:
         images[0].save(
             output,
@@ -21,6 +30,7 @@ def make_image_bytes(image_format="JPEG", size=(128, 128), frames=1):
         )
     else:
         images[0].save(output, format=image_format)
+
     return output.getvalue()
 
 
