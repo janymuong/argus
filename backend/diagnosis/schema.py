@@ -2,6 +2,8 @@
 
 from io import BytesIO
 from enum import Enum
+import logging
+import warnings
 from datetime import datetime
 from typing import Annotated, List, Optional, Union
 
@@ -9,8 +11,9 @@ import strawberry
 from strawberry.types import Info
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -22,7 +25,61 @@ from diagnosis.inference import get_model
 from diagnosis.models import ScreeningRecord, ScreeningSession
 
 
+logger = logging.getLogger(__name__)
+
 User = get_user_model()
+
+
+def _read_valid_screening_image(upload: Upload) -> Image.Image:
+    """Read and validate an uploaded fundus image before model inference.
+
+    NOTE: limits are configurable in Django settings. 
+    The byte read is bounded so a
+    multipart upload cannot cause an unbounded in-memory read here.
+    """
+    max_bytes = int(getattr(settings, "ARGUS_MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
+    max_dimension = int(getattr(settings, "ARGUS_MAX_IMAGE_DIMENSION", 6000))
+    max_pixels = int(getattr(settings, "ARGUS_MAX_IMAGE_PIXELS", 25_000_000))
+    allowed_formats = set(getattr(
+        settings, "ARGUS_ALLOWED_IMAGE_FORMATS", ("JPEG", "PNG", "WEBP")
+    ))
+
+    raw_bytes = upload.read(max_bytes + 1)
+    if not raw_bytes:
+        raise ValueError("The uploaded image is empty.")
+    if len(raw_bytes) > max_bytes:
+        raise ValueError(f"Image is too large. Maximum upload size is {max_bytes / (1024 * 1024):g} MB.")
+
+    try:
+        # convert Pillow's decompression-bomb warning into a rejected upload.
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw_bytes)) as source:
+                image_format = (source.format or '').upper()
+                if image_format not in allowed_formats:
+                    raise ValueError('Unsupported image format. Upload a JPEG, PNG or WebP image.')
+
+                width, height = source.size
+                if width < 1 or height < 1:
+                    raise ValueError('The uploaded image has invalid dimensions.')
+                if width > max_dimension or height > max_dimension:
+                    raise ValueError(f"Image dimensions exceed the {max_dimension:,}-pixel limit.")
+                if width * height > max_pixels:
+                    raise ValueError(f"Image resolution is too large. Maximum is {max_pixels / 1_000_000:g} megapixels.")
+                if getattr(source, "n_frames", 1) != 1:
+                    raise ValueError("Animated images are not supported. Upload a single-frame image.")
+
+                source.verify()
+
+            # re-open after verify(), then fully decode before handing it to inference.
+            with Image.open(BytesIO(raw_bytes)) as decoded:
+                decoded.load()
+                return decoded.copy()
+    except ValueError:
+        raise
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
+            Image.DecompressionBombWarning) as exc:
+        raise ValueError("Uploaded file is not a valid or safe image.") from exc
 
 
 @strawberry.enum
@@ -579,9 +636,14 @@ class Mutation:
 
         if clinician is None:
             return PredictionError(message="Authentication required.")
-
         if clinician.role != User.Role.CLINICIAN:
             return PredictionError(message="Only clinicians can run predictions.")
+
+        normalized_eye = str(eye_side).upper().strip()
+        if normalized_eye not in {"OD", "OS", "UNSPECIFIED"}:
+            return PredictionError(message="Eye side must be OD (right) or OS (left).")
+        if session_id is not None and normalized_eye == "UNSPECIFIED":
+            return PredictionError(message="Select right (OD) or left (OS) eye for this screening.")
 
         try:
             patient = User.objects.get(
@@ -594,22 +656,39 @@ class Mutation:
                 message="Select a valid, active patient before screening."
             )
 
-        raw_bytes = image.read()
+        # check session ownership and duplicate laterality before reading the
+        # upload or spending time on model inference. re-check under a row lock
+        # immediately before saving to protect against concurrent submissions.
+        existing_session = None
+        if session_id is not None:
+            try:
+                existing_session = ScreeningSession.objects.get(
+                    pk=int(session_id), patient=patient, clinician=clinician
+                )
+            except (ScreeningSession.DoesNotExist, TypeError, ValueError):
+                return PredictionError(
+                    message="This screening session is invalid or no longer available."
+                )
+            if existing_session.eye_records.filter(eye_side=normalized_eye).exists():
+                return PredictionError(
+                    message="This eye already has a result in the current screening session."
+                )
 
         try:
-            pil_image = Image.open(BytesIO(raw_bytes))
-            pil_image.load()
-        except (UnidentifiedImageError, OSError):
-            return PredictionError(
-                message="Uploaded file is not a valid image."
-            )
+            pil_image = _read_valid_screening_image(image)
+        except ValueError as exc:
+            return PredictionError(message=str(exc))
 
         try:
             model = get_model()
-        except FileNotFoundError as exc:
-            return PredictionError(message=str(exc))
+            result = model.predict(pil_image)
+        except FileNotFoundError:
+            logger.exception("Argus ONNX model file is unavailable.")
+            return PredictionError(message="The prediction model is currently unavailable.")
+        except Exception:
+            logger.exception("Argus prediction failed while processing an uploaded image.")
+            return PredictionError(message="The image could not be analysed. Please try another image.")
 
-        result = model.predict(pil_image)
         probabilities = {
             str(label): float(probability)
             for label, probability in result["all_probabilities"].items()
@@ -617,38 +696,40 @@ class Mutation:
         predicted_class = str(result["predicted_class"])
         confidence = float(result["confidence"])
 
-        normalized_eye = str(eye_side).upper().strip()
-        if normalized_eye not in {"OD", "OS", "UNSPECIFIED"}:
-            return PredictionError(message="Eye side must be OD (right) or OS (left).")
-
-        # The first eye creates the encounter; the other eye joins that same
-        # encounter. Ownership and patient association are checked server-side.
-        with transaction.atomic():
-            if session_id is not None:
-                try:
+        try:
+            with transaction.atomic():
+                if session_id is not None:
                     session = ScreeningSession.objects.select_for_update().get(
-                        pk=int(session_id), patient=patient, clinician=clinician
+                        pk=existing_session.pk, patient=patient, clinician=clinician
                     )
-                except (ScreeningSession.DoesNotExist, TypeError, ValueError):
-                    return PredictionError(message="This screening session is invalid or no longer available.")
-                if normalized_eye == "UNSPECIFIED":
-                    return PredictionError(message="Select right (OD) or left (OS) eye for this screening.")
-                if session.eye_records.filter(eye_side=normalized_eye).exists():
-                    return PredictionError(message="This eye already has a result in the current screening session.")
-            else:
-                session = ScreeningSession.objects.create(
+                    if session.eye_records.filter(eye_side=normalized_eye).exists():
+                        return PredictionError(
+                            message="This eye already has a result in the current screening session."
+                        )
+                else:
+                    session = ScreeningSession.objects.create(
+                        patient=patient,
+                        clinician=clinician,
+                    )
+
+                record = ScreeningRecord.objects.create(
+                    session=session,
+                    eye_side=normalized_eye,
                     patient=patient,
                     clinician=clinician,
+                    predicted_class=predicted_class,
+                    confidence=confidence,
+                    all_probabilities=probabilities,
                 )
-
-            record = ScreeningRecord.objects.create(
-                session=session,
-                eye_side=normalized_eye,
-                patient=patient,
-                clinician=clinician,
-                predicted_class=predicted_class,
-                confidence=confidence,
-                all_probabilities=probabilities,
+        except IntegrityError:
+            # The conditional unique constraint is the final guard against
+            # simultaneous submissions of the same eye for one session.
+            return PredictionError(
+                message="This eye already has a result in the current screening session."
+            )
+        except ScreeningSession.DoesNotExist:
+            return PredictionError(
+                message="This screening session is invalid or no longer available."
             )
 
         return PredictionResult(
@@ -662,6 +743,7 @@ class Mutation:
                 for label, probability in probabilities.items()
             ],
         )
+
 
 
 def _issue_tokens(
