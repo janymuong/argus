@@ -24,6 +24,7 @@ import LoginScreen from "../screens/LoginScreen";
 import OverviewScreen from "../screens/OverviewScreen";
 import PatientOverviewScreen from "../screens/PatientOverviewScreen";
 import PatientsScreen from "../screens/PatientsScreen";
+import AdminScreen from "../screens/AdminScreen";
 import RegisterScreen from "../screens/RegisterScreen";
 
 import Logo from "../components/Logo";
@@ -351,38 +352,40 @@ function TopBar({
   username,
   role,
   patient = false,
+  admin = false,
   activeSection,
 }: {
   username: string;
   role: string;
   patient?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients";
+  admin?: boolean;
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Clinicians";
 
 }) {
   const initial =
     username?.charAt(0).toUpperCase() || "U";
 
 
-  const pageTitle = patient
-    ? activeSection === "History"
-      ? "Screening history"
-      : "Overview"
-    : activeSection === "Screening"
-      ? "Retinal screening"
-      : activeSection === "History"
+  const pageTitle = admin
+    ? "Clinician management"
+    : patient
+      ? activeSection === "History"
         ? "Screening history"
-        : activeSection === "Patients"
-          ? "Patients"
-          : "Overview";
+        : "Overview"
+      : activeSection === "Screening"
+        ? "Retinal screening"
+        : activeSection === "History"
+          ? "Screening history"
+          : activeSection === "Patients"
+            ? "Patients"
+            : "Overview";
 
 
   return (
     <View style={styles.topBar}>
       <View style={styles.topBarLeft}>
         <Text style={styles.topBarSection}>
-          {patient
-            ? "PATIENT PORTAL"
-            : "CLINICAL WORKSPACE"}
+          {admin ? "ADMINISTRATION" : patient ? "PATIENT PORTAL" : "CLINICAL WORKSPACE"}
         </Text>
 
         <View style={styles.topBarSeparator} />
@@ -397,7 +400,7 @@ function TopBar({
           <View style={styles.environmentDot} />
 
           <Text style={styles.environmentText}>
-            {patient ? "PATIENT MODE" : "CLINICAL MODE"}
+            {admin ? "ADMIN MODE" : patient ? "PATIENT MODE" : "CLINICAL MODE"}
           </Text>
         </View>
 
@@ -512,6 +515,37 @@ function ClinicianShell({
 
 /*
  * ---------------------------------------------------------
+ * ADMINISTRATOR SHELL
+ * ---------------------------------------------------------
+ */
+
+function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }) {
+  return (
+    <View style={styles.appShell}>
+      <View style={styles.sidebar}>
+        <BrandBlock />
+        <View style={styles.sidebarDivider} />
+        <View style={styles.navigationSection}>
+          <Text style={styles.navigationLabel}>ADMINISTRATION</Text>
+          <SidebarItem label="Clinician accounts" icon="♙" active />
+        </View>
+        <View style={styles.sidebarSpacer} />
+        <View style={styles.sidebarDivider} />
+        <Pressable onPress={() => void logout()} style={styles.signOutButton}>
+          <View style={styles.signOutIcon}><Text style={styles.signOutIconText}>↪</Text></View>
+          <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
+      </View>
+      <View style={styles.mainArea}>
+        <TopBar username={user.username} role={user.role} admin />
+        <View style={styles.contentArea}><AdminScreen /></View>
+      </View>
+    </View>
+  );
+}
+
+/*
+ * ---------------------------------------------------------
  * PATIENT SHELL
  * ---------------------------------------------------------
  */
@@ -585,7 +619,12 @@ export default function AppNavigator() {
   return (
     <NavigationContainer theme={navigationTheme}>
       {user ? (
-        user.role === "PATIENT" ? (
+        user.role === "ADMIN" ? (
+          <AdminShell
+            user={user}
+            logout={logout}
+          />
+        ) : user.role === "PATIENT" ? (
           <PatientShell
             user={user}
             logout={logout}
