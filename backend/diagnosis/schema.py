@@ -271,6 +271,19 @@ class Query:
         ]
 
     @strawberry.field
+    def clinicians(self, info: Info) -> List[UserType]:
+        """List active clinician accounts for administrators only."""
+        admin_user = authenticated_user(info)
+        if admin_user is None or admin_user.role != User.Role.ADMIN:
+            return []
+
+        clinicians = User.objects.filter(
+            role=User.Role.CLINICIAN,
+            is_active=True,
+        ).order_by("username")[:200]
+        return [to_user_type(clinician) for clinician in clinicians]
+
+    @strawberry.field
     def patient_detail(
         self,
         info: Info,
