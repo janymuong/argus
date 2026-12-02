@@ -130,4 +130,14 @@ ARGUS_CLASS_NAMES = [
 ]
 ARGUS_IMG_SIZE = 224
 
-DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+# screening image safeguards 
+# all limits can be overridden via environment.
+ARGUS_MAX_UPLOAD_BYTES = int(os.environ.get("ARGUS_MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
+ARGUS_MAX_IMAGE_DIMENSION = int(os.environ.get("ARGUS_MAX_IMAGE_DIMENSION", 6000))
+ARGUS_MAX_IMAGE_PIXELS = int(os.environ.get("ARGUS_MAX_IMAGE_PIXELS", 25_000_000))
+ARGUS_ALLOWED_IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
+
+# django's multipart parser limit 
+# complements the per-image validation above.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
