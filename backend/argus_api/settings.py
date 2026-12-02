@@ -1,29 +1,72 @@
-"""Django settings for Argus backend (local dev)."""
+'''Django settings - Argus backend.
+
+Local development and production share this file; environment variables control
+security-sensitive behavior. The project-level .env file is loaded for local use.
+'''
 
 import os
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
 
-# load .env file.
-# override=True makes the file take precedence over old shell exports.
+# Load the project-level .env. For this project, its values intentionally
+# take precedence over stale shell exports during local development.
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "dev-only-not-secure-change-before-any-real-deployment",
-)
 
-DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() == "true"
+def env_bool(name: str, default: bool = False) -> bool:
+    """Read a strict boolean environment variable."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
 
-ALLOWED_HOSTS = os.environ.get(
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+
+    raise ImproperlyConfigured(
+        f"{name} must be one of: true/false, 1/0, yes/no, on/off."
+    )
+
+
+def env_list(name: str, default: str = "") -> list[str]:
+    """Read a comma-separated environment variable, removing empty entries."""
+    return [
+        item.strip()
+        for item in os.environ.get(name, default).split(",")
+        if item.strip()
+    ]
+
+
+DEBUG = env_bool("DJANGO_DEBUG", False)
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if DEBUG:
+        # development fallback only. production startup must supply a secret.
+        SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
+    else:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is false."
+        )
+
+ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
-    "*",
-).split(",")
+    "localhost,127.0.0.1",
+)
+if not ALLOWED_HOSTS:
+    raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS must contain at least one host.")
+if not DEBUG and "*" in ALLOWED_HOSTS:
+    raise ImproperlyConfigured(
+        "Wildcard ALLOWED_HOSTS is not permitted when DJANGO_DEBUG is false."
+    )
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -116,7 +159,38 @@ USE_TZ = True
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-CORS_ALLOW_ALL_ORIGINS = True
+# Browser-based clients must be explicitly listed. Native mobile clients are
+# not subject to browser CORS enforcement.
+CORS_ALLOWED_ORIGINS = env_list(
+    "DJANGO_CORS_ALLOWED_ORIGINS",
+    "http://localhost:8081,http://127.0.0.1:8081",
+)
+CSRF_TRUSTED_ORIGINS = env_list(
+    "DJANGO_CSRF_TRUSTED_ORIGINS",
+    "http://localhost:8081,http://127.0.0.1:8081",
+)
+
+# HTTPS and cookie protections are enabled automatically outside development.
+SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", not DEBUG)
+SESSION_COOKIE_SECURE = env_bool("DJANGO_SESSION_COOKIE_SECURE", not DEBUG)
+CSRF_COOKIE_SECURE = env_bool("DJANGO_CSRF_COOKIE_SECURE", not DEBUG)
+SESSION_COOKIE_HTTPONLY = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+X_FRAME_OPTIONS = "DENY"
+
+SECURE_HSTS_SECONDS = int(
+    os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "0" if DEBUG else "31536000")
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool(
+    "DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", False
+)
+SECURE_HSTS_PRELOAD = env_bool("DJANGO_SECURE_HSTS_PRELOAD", False)
+
+# enable only when running behind a trusted reverse proxy that sets and
+# sanitizes X-Forwarded-Proto. Do NOT enable for an untrusted direct client.
+if env_bool("DJANGO_USE_X_FORWARDED_PROTO", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 ARGUS_MODEL_PATH = (
     BASE_DIR.parent / "model" / "checkpoints" / "argus_model.onnx"
@@ -137,7 +211,7 @@ ARGUS_MAX_IMAGE_DIMENSION = int(os.environ.get("ARGUS_MAX_IMAGE_DIMENSION", 6000
 ARGUS_MAX_IMAGE_PIXELS = int(os.environ.get("ARGUS_MAX_IMAGE_PIXELS", 25_000_000))
 ARGUS_ALLOWED_IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 
-# django's multipart parser limit 
-# complements the per-image validation above.
+# leave room for multipart/form-data boundaries 
+# and other request fields.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
