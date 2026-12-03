@@ -4,7 +4,7 @@ export type ClinicianAccount = {
   id: string;
   username: string;
   email: string;
-  role: "CLINICIAN";
+  isActive: boolean;
 };
 
 type GraphQLResponse<T> = {
@@ -14,7 +14,7 @@ type GraphQLResponse<T> = {
 
 const CLINICIANS_QUERY = `
   query Clinicians {
-    clinicians { id username email role }
+    clinicians { id username email isActive }
   }
 `;
 
@@ -24,6 +24,16 @@ const CREATE_CLINICIAN_MUTATION = `
       success
       message
       user { id username email role }
+    }
+  }
+`;
+
+const SET_CLINICIAN_ACTIVE_MUTATION = `
+  mutation SetClinicianActive($clinicianId: ID!, $isActive: Boolean!) {
+    setClinicianActive(clinicianId: $clinicianId, isActive: $isActive) {
+      success
+      message
+      clinician { id username email isActive }
     }
   }
 `;
@@ -54,9 +64,20 @@ export async function fetchClinicians(token: string): Promise<ClinicianAccount[]
 
 export async function createClinician(
   token: string, username: string, password: string, email: string,
-): Promise<{ success: boolean; message: string; user: ClinicianAccount | null }> {
-  const data = await request<{ createClinician: { success: boolean; message: string; user: ClinicianAccount | null } }>(
+): Promise<{ success: boolean; message: string; user: { id: string; username: string; email: string; role: string } | null }> {
+  const data = await request<{ createClinician: { success: boolean; message: string; user: { id: string; username: string; email: string; role: string } | null } }>(
     CREATE_CLINICIAN_MUTATION, { username, password, email: email || null }, token,
   );
   return data.createClinician;
+}
+
+export async function setClinicianActive(
+  token: string,
+  clinicianId: string,
+  isActive: boolean,
+): Promise<{ success: boolean; message: string; clinician: ClinicianAccount | null }> {
+  const data = await request<{
+    setClinicianActive: { success: boolean; message: string; clinician: ClinicianAccount | null };
+  }>(SET_CLINICIAN_ACTIVE_MUTATION, { clinicianId, isActive }, token);
+  return data.setClinicianActive;
 }
