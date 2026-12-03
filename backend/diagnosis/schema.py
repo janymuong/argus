@@ -107,6 +107,21 @@ def to_user_type(user: User) -> UserType: # type: ignore
 
 
 @strawberry.type
+class ClinicianAccountType:
+    id: strawberry.ID
+    username: str
+    email: str
+    is_active: bool
+
+
+@strawberry.type
+class ClinicianAdminPayload:
+    success: bool
+    message: str
+    clinician: Optional[ClinicianAccountType] = None
+
+
+@strawberry.type
 class AuthPayload:
     success: bool
     message: str
@@ -271,17 +286,24 @@ class Query:
         ]
 
     @strawberry.field
-    def clinicians(self, info: Info) -> List[UserType]:
-        """List active clinician accounts for administrators only."""
+    def clinicians(self, info: Info) -> List[ClinicianAccountType]:
+        """List active and inactive clinician accounts for administrators only."""
         admin_user = authenticated_user(info)
         if admin_user is None or admin_user.role != User.Role.ADMIN:
             return []
 
         clinicians = User.objects.filter(
             role=User.Role.CLINICIAN,
-            is_active=True,
         ).order_by("username")[:200]
-        return [to_user_type(clinician) for clinician in clinicians]
+        return [
+            ClinicianAccountType(
+                id=strawberry.ID(str(clinician.pk)),
+                username=clinician.username,
+                email=clinician.email,
+                is_active=clinician.is_active,
+            )
+            for clinician in clinicians
+        ]
 
     @strawberry.field
     def patient_detail(
@@ -486,6 +508,61 @@ class Mutation:
             success=True,
             message="Clinician account created successfully.",
             user=to_user_type(clinician),
+        )
+
+    @strawberry.mutation
+    def set_clinician_active(
+        self,
+        info: Info,
+        clinician_id: strawberry.ID,
+        is_active: bool,
+    ) -> ClinicianAdminPayload:
+        """Activate or deactivate a clinician account. Administrators only."""
+        admin_user = authenticated_user(info)
+        if admin_user is None:
+            return ClinicianAdminPayload(
+                success=False,
+                message="Authentication required.",
+            )
+        if admin_user.role != User.Role.ADMIN:
+            return ClinicianAdminPayload(
+                success=False,
+                message="Only administrators can manage clinician accounts.",
+            )
+
+        try:
+            clinician_pk = int(clinician_id)
+        except (TypeError, ValueError):
+            return ClinicianAdminPayload(
+                success=False,
+                message="The clinician account could not be found.",
+            )
+
+        with transaction.atomic():
+            try:
+                clinician = User.objects.select_for_update().get(
+                    pk=clinician_pk,
+                    role=User.Role.CLINICIAN,
+                )
+            except User.DoesNotExist:
+                return ClinicianAdminPayload(
+                    success=False,
+                    message="The clinician account could not be found.",
+                )
+
+            clinician.is_active = is_active
+            clinician.save(update_fields=["is_active"])
+
+        status = "activated" if is_active else "deactivated"
+        return ClinicianAdminPayload(
+            success=True,
+            message=f"Clinician account {status} successfully.",
+            clinician=ClinicianAccountType(
+                id=strawberry.ID(str(clinician.pk)),
+                username=clinician.username,
+                email=clinician.email,
+                is_active=clinician.is_active,
+            ),
         )
 
     @strawberry.mutation
