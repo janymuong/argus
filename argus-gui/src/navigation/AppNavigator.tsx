@@ -505,6 +505,7 @@ function ClinicianShell({
             <OverviewScreen
               onOpenScreening={goScreening}
               onOpenHistory={goHistory}
+              onOpenPatients={goPatients}
             />
           )}
         </View>
@@ -617,7 +618,17 @@ export default function AppNavigator() {
   }
 
   return (
-    <NavigationContainer theme={navigationTheme}>
+    <NavigationContainer
+      theme={navigationTheme}
+      documentTitle={{
+        formatter: (options) => {
+          const screenTitle = options?.title;
+          return typeof screenTitle === "string" && screenTitle.trim().length > 0
+            ? `${screenTitle} | Argus`
+            : "Argus | Retinal Screening";
+        },
+      }}
+    >
       {user ? (
         user.role === "ADMIN" ? (
           <AdminShell
@@ -648,11 +659,13 @@ export default function AppNavigator() {
           <Stack.Screen
             name="Login"
             component={LoginScreen}
+            options={{ title: "Sign in" }}
           />
 
           <Stack.Screen
             name="Register"
             component={RegisterScreen}
+            options={{ title: "Create account" }}
           />
         </Stack.Navigator>
       )}

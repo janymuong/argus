@@ -11,6 +11,7 @@ import { overviewStyles as styles } from "./OverviewScreen.styles";
 type OverviewScreenProps = {
   onOpenScreening?: () => void;
   onOpenHistory?: () => void;
+  onOpenPatients?: () => void;
 };
 
 function ScreeningIllustration() {
@@ -66,6 +67,7 @@ function PatientIllustration() {
 export default function OverviewScreen({
   onOpenScreening,
   onOpenHistory,
+  onOpenPatients,
 }: OverviewScreenProps) {
   const { user, accessToken } = useAuth();
   const [latestRecords, setLatestRecords] = useState<ScreeningHistoryRecord[]>([]);
@@ -183,7 +185,6 @@ export default function OverviewScreen({
           >
             <View style={styles.cardTopRow}>
               <ScreeningIllustration />
-              <Text style={styles.availableBadge}>AVAILABLE</Text>
             </View>
             <Text style={styles.toolEyebrow}>AI-ASSISTED SCREENING</Text>
             <Text style={styles.toolTitle}>Retinal screening</Text>
@@ -201,7 +202,6 @@ export default function OverviewScreen({
           >
             <View style={styles.cardTopRow}>
               <HistoryIllustration />
-              <Text style={styles.availableBadge}>AVAILABLE</Text>
             </View>
             <Text style={styles.toolEyebrow}>CLINICAL RECORDS</Text>
             <Text style={styles.toolTitle}>Screening history</Text>
@@ -211,17 +211,20 @@ export default function OverviewScreen({
             <Text style={styles.cardLink}>View screening history  →</Text>
           </Pressable>
 
-          <View style={[styles.secondaryToolCard, styles.disabledCard]}>
+          <Pressable
+            onPress={onOpenPatients}
+            style={({ pressed }) => [styles.secondaryToolCard, pressed && styles.cardPressed]}
+          >
             <View style={styles.cardTopRow}>
               <PatientIllustration />
-              <Text style={styles.comingSoonBadge}>IN DEVELOPMENT</Text>
             </View>
             <Text style={styles.toolEyebrow}>PATIENT MANAGEMENT</Text>
             <Text style={styles.toolTitle}>Patients</Text>
             <Text style={styles.toolDescription}>
-              Patient directory and clinical workflow management will be available here.
+              Browse patient accounts and review their screening activity.
             </Text>
-          </View>
+            <Text style={styles.cardLink}>Open patient directory  →</Text>
+          </Pressable>
         </View>
 
         <View style={styles.statusCard}>
