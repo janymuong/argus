@@ -25,6 +25,23 @@ function ScreeningIllustration() {
   );
 }
 
+
+function WelcomeArtwork() {
+  return (
+    <Svg width={260} height={150} viewBox="0 0 260 150">
+      <Circle cx="130" cy="75" r="58" fill="none" stroke="#2A9DA6" strokeWidth="1" opacity="0.22" />
+      <Circle cx="130" cy="75" r="43" fill="none" stroke="#2A9DA6" strokeWidth="1" opacity="0.34" />
+      <Circle cx="130" cy="75" r="27" fill="none" stroke="#5BC0C5" strokeWidth="1.2" opacity="0.55" />
+      <Path d="M130 75 C130 57 153 53 163 67 C178 88 155 111 130 105 C96 97 91 57 116 35 C148 8 201 29 207 72 C215 125 159 148 111 132" fill="none" stroke="#43AEB5" strokeWidth="2.2" strokeLinecap="round" opacity="0.9" />
+      <Path d="M130 75 C139 65 151 73 146 84 C140 98 119 92 117 77 C113 52 146 39 167 54" fill="none" stroke="#E8A23C" strokeWidth="2" strokeLinecap="round" />
+      <Circle cx="130" cy="75" r="5" fill="#E8A23C" />
+      <Circle cx="207" cy="72" r="3" fill="#E8A23C" />
+      <Circle cx="111" cy="132" r="3" fill="#5BC0C5" />
+      <Path d="M25 75 H72 M188 75 H235 M130 8 V25 M130 125 V142" stroke="#5BC0C5" strokeWidth="1" opacity="0.22" />
+    </Svg>
+  );
+}
+
 function HistoryIllustration() {
   return (
     <Svg width={58} height={58} viewBox="0 0 58 58">
@@ -117,8 +134,7 @@ export default function OverviewScreen({
             </Text>
           </View>
           <View style={styles.welcomeArtwork}>
-            <Logo width={136} height={42} />
-            <ScreeningIllustration />
+            <WelcomeArtwork />
           </View>
         </View>
 

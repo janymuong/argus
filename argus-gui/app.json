@@ -31,6 +31,9 @@
     ],
     "extra": {
       "apiUrl": "http://localhost:8000/graphql/"
+    },
+    "web": {
+      "favicon": "./assets/argus-favicon.png"
     }
   }
 }

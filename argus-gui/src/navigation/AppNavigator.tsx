@@ -213,6 +213,8 @@ function ClinicianSidebar({
         />
       </View>
 
+      <View style={styles.sidebarSpacer} />
+
       <View style={styles.navigationSection}>
         <Text style={styles.navigationLabel}>
           SYSTEM
@@ -224,8 +226,6 @@ function ClinicianSidebar({
           disabled
         />
       </View>
-
-      <View style={styles.sidebarSpacer} />
 
       <View style={styles.sidebarDivider} />
 
