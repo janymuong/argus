@@ -385,7 +385,7 @@ function TopBar({
     <View style={styles.topBar}>
       <View style={styles.topBarLeft}>
         <Text style={styles.topBarSection}>
-          {admin ? "ADMINISTRATION" : patient ? "PATIENT PORTAL" : "CLINICAL WORKSPACE"}
+          {admin ? "ADMINISTRATION" : patient ? "PATIENT PORTAL" : "CLINICIAN PORTAL"}
         </Text>
 
         <View style={styles.topBarSeparator} />
