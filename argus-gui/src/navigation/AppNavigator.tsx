@@ -65,13 +65,13 @@ function BrandBlock({
 
       <View style={styles.brandDescriptor}>
         <Text style={styles.brandDescriptorTitle}>
-          {patient ? "PATIENT PORTAL" : "CLINICAL SCREENING"}
+          {patient ? "PATIENT PORTAL" : "CLINICAL SCREENING WORKSPACE"}
         </Text>
 
         <Text style={styles.brandDescriptorSubtitle}>
           {patient
             ? "Your screening journey"
-            : "AI decision support"}
+            : "for diabetic retinopathy"}
         </Text>
       </View>
     </View>
