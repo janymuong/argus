@@ -28,17 +28,74 @@ function ScreeningIllustration() {
 
 
 function WelcomeArtwork() {
+  const particles = Array.from({ length: 150 }, (_, index) => {
+    const progress = index / 149;
+    const x = 8 + progress * 504;
+    const centerWave = Math.sin(progress * Math.PI * 3.1) * 20;
+    const spread = 7 + Math.sin(progress * Math.PI) * 25;
+    const drift = Math.sin(index * 2.17) * spread + Math.cos(index * 0.73) * 5;
+    const y = 85 + centerWave + drift;
+    const radius = index % 13 === 0 ? 1.9 : index % 4 === 0 ? 1.2 : 0.65;
+    const opacity = 0.14 + 0.62 * (0.5 + 0.5 * Math.sin(index * 0.91));
+    return { x, y, radius, opacity };
+  });
+
+  const dust = Array.from({ length: 44 }, (_, index) => ({
+    x: 12 + ((index * 83) % 496),
+    y: 22 + ((index * 47) % 126),
+    radius: index % 7 === 0 ? 1.15 : 0.55,
+    opacity: 0.12 + (index % 5) * 0.045,
+  }));
+
   return (
-    <Svg width={260} height={150} viewBox="0 0 260 150">
-      <Circle cx="130" cy="75" r="58" fill="none" stroke="#2A9DA6" strokeWidth="1" opacity="0.22" />
-      <Circle cx="130" cy="75" r="43" fill="none" stroke="#2A9DA6" strokeWidth="1" opacity="0.34" />
-      <Circle cx="130" cy="75" r="27" fill="none" stroke="#5BC0C5" strokeWidth="1.2" opacity="0.55" />
-      <Path d="M130 75 C130 57 153 53 163 67 C178 88 155 111 130 105 C96 97 91 57 116 35 C148 8 201 29 207 72 C215 125 159 148 111 132" fill="none" stroke="#43AEB5" strokeWidth="2.2" strokeLinecap="round" opacity="0.9" />
-      <Path d="M130 75 C139 65 151 73 146 84 C140 98 119 92 117 77 C113 52 146 39 167 54" fill="none" stroke="#E8A23C" strokeWidth="2" strokeLinecap="round" />
-      <Circle cx="130" cy="75" r="5" fill="#E8A23C" />
-      <Circle cx="207" cy="72" r="3" fill="#E8A23C" />
-      <Circle cx="111" cy="132" r="3" fill="#5BC0C5" />
-      <Path d="M25 75 H72 M188 75 H235 M130 8 V25 M130 125 V142" stroke="#5BC0C5" strokeWidth="1" opacity="0.22" />
+    <Svg width="100%" height={170} viewBox="0 0 520 170" preserveAspectRatio="xMidYMid meet">
+      <Path
+        d="M4 88 C58 18 118 143 178 85 S300 25 354 85 S450 145 516 78"
+        fill="none"
+        stroke="#2A9DA6"
+        strokeWidth="1.1"
+        opacity="0.25"
+      />
+      <Path
+        d="M4 94 C65 145 122 32 184 91 S300 145 360 81 S454 28 516 96"
+        fill="none"
+        stroke="#5BC0C5"
+        strokeWidth="0.9"
+        opacity="0.18"
+      />
+      <Path
+        d="M18 83 C95 58 122 112 202 84 S326 54 390 88 S468 111 504 82"
+        fill="none"
+        stroke="#8DDDE0"
+        strokeWidth="0.65"
+        opacity="0.12"
+      />
+      {dust.map((particle, index) => (
+        <Circle
+          key={`dust-${index}`}
+          cx={particle.x}
+          cy={particle.y}
+          r={particle.radius}
+          fill="#B9E8E8"
+          opacity={particle.opacity}
+        />
+      ))}
+      {particles.map((particle, index) => (
+        <Circle
+          key={`particle-${index}`}
+          cx={particle.x}
+          cy={particle.y}
+          r={particle.radius}
+          fill={index % 11 === 0 ? "#E8A23C" : "#8DDDE0"}
+          opacity={particle.opacity}
+        />
+      ))}
+      <Circle cx="260" cy="85" r="48" fill="#0B252B" opacity="0.58" />
+      <Circle cx="260" cy="85" r="39" fill="none" stroke="#2A9DA6" strokeWidth="1" opacity="0.34" />
+      <Circle cx="260" cy="85" r="27" fill="none" stroke="#5BC0C5" strokeWidth="1.1" opacity="0.55" />
+      <Circle cx="260" cy="85" r="15" fill="#2A9DA6" opacity="0.18" />
+      <Circle cx="260" cy="85" r="5" fill="#E8A23C" opacity="0.95" />
+      <Path d="M260 30 V49 M260 121 V140 M205 85 H224 M296 85 H315" stroke="#8DDDE0" strokeWidth="0.9" opacity="0.3" />
     </Svg>
   );
 }
@@ -123,16 +180,20 @@ export default function OverviewScreen({
     );
   }
 
+  const displayName = user.username
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+
   return (
     <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
       <View style={styles.shell}>
         <View style={styles.welcomeCard}>
           <View style={styles.welcomeCopy}>
-            <Text style={styles.eyebrow}>OVERVIEW</Text>
-            <Text style={styles.title}>Welcome back, {user.username}</Text>
-            <Text style={styles.subtitle}>Your retinal screening at a glance</Text>
+            {/* <Text style={styles.eyebrow}>YOUR OVERVIEW</Text> */}
+            <Text style={styles.title}>Good to see you, {displayName}</Text>
+            <Text style={styles.subtitle}>Your next screening starts here.</Text>
             <Text style={styles.description}>
-              Start a new assessment or review previous screening records from one place.
+              Review recent findings, begin a screening, or continue with patient records.
             </Text>
           </View>
           <View style={styles.welcomeArtwork}>
@@ -192,7 +253,7 @@ export default function OverviewScreen({
               Upload or capture a retinal fundus image and run Argus AI-assisted screening for diabetic retinopathy.
             </Text>
             <View style={styles.toolButton}>
-              <AppButton title="Start a screening" onPress={onOpenScreening ?? (() => {})} />
+              <AppButton title="Start a screening" onPress={onOpenScreening ?? (() => { })} />
             </View>
           </Pressable>
 
