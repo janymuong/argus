@@ -171,7 +171,7 @@ export default function PatientsScreen({ onStartScreening }: { onStartScreening:
     <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>CLINICAL WORKSPACE</Text>
+          <Text style={styles.eyebrow}>PATIENT MANAGEMENT</Text>
           <Text style={styles.title}>Patient directory</Text>
           <Text style={styles.subtitle}>Search patient accounts and review screening outcomes and follow-up status.</Text>
         </View>

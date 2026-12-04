@@ -247,7 +247,7 @@ export default function ScreeningScreen({
     <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
       <View style={styles.screenHeader}>
         <View>
-          <Text style={styles.eyebrow}>CLINICAL WORKSPACE</Text>
+          <Text style={styles.eyebrow}>SCREENING</Text>
           <Text style={styles.screenTitle}>Screening</Text>
           <Text style={styles.screenSubtitle}>Retinal image assessment</Text>
         </View>

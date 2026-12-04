@@ -288,7 +288,7 @@ export default function ScreeningHistoryScreen() {
         <ScrollView style={styles.container} contentContainerStyle={styles.content}>
             <View style={styles.header}>
                 <View style={styles.headerCopy}>
-                    <Text style={styles.eyebrow}>{isPatient ? "MY HEALTH RECORDS" : "CLINICAL WORKSPACE"}</Text>
+                    <Text style={styles.eyebrow}>{isPatient ? "MY HEALTH RECORDS" : "CLINICAL RECORDS"}</Text>
                     <Text style={styles.title}>Screening history</Text>
                     <Text style={styles.subtitle}>{isPatient ? "Review your previous retinal screening results." : "A record of retinal screenings and clinical reviews."}</Text>
                 </View>

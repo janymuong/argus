@@ -128,9 +128,9 @@ export default function OverviewScreen({
       <View style={styles.shell}>
         <View style={styles.welcomeCard}>
           <View style={styles.welcomeCopy}>
-            <Text style={styles.eyebrow}>CLINICAL WORKSPACE</Text>
+            <Text style={styles.eyebrow}>OVERVIEW</Text>
             <Text style={styles.title}>Welcome back, {user.username}</Text>
-            <Text style={styles.subtitle}>Your retinal screening workspace</Text>
+            <Text style={styles.subtitle}>Your retinal screening at a glance</Text>
             <Text style={styles.description}>
               Start a new assessment or review previous screening records from one place.
             </Text>
@@ -172,7 +172,7 @@ export default function OverviewScreen({
 
         <View style={styles.sectionHeader}>
           <View>
-            <Text style={styles.sectionEyebrow}>WORKSPACE</Text>
+            <Text style={styles.sectionEyebrow}>TOOLS</Text>
             <Text style={styles.sectionTitle}>Clinical tools</Text>
           </View>
           <Text style={styles.sectionHint}>Choose a workflow to continue</Text>
@@ -192,7 +192,7 @@ export default function OverviewScreen({
               Upload or capture a retinal fundus image and run Argus AI-assisted screening for diabetic retinopathy.
             </Text>
             <View style={styles.toolButton}>
-              <AppButton title="Open screening workspace" onPress={onOpenScreening ?? (() => {})} />
+              <AppButton title="Start a screening" onPress={onOpenScreening ?? (() => {})} />
             </View>
           </Pressable>
 
@@ -230,7 +230,7 @@ export default function OverviewScreen({
         <View style={styles.statusCard}>
           <View style={styles.statusIndicator}><View style={styles.statusDot} /></View>
           <View style={styles.statusContent}>
-            <Text style={styles.statusTitle}>Argus screening workspace is ready</Text>
+            <Text style={styles.statusTitle}>Argus is ready</Text>
             <Text style={styles.statusText}>The screening and clinical history workflows are available.</Text>
           </View>
           <View style={styles.statusBadge}><Text style={styles.statusBadgeText}>SYSTEM READY</Text></View>
