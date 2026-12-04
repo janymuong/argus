@@ -1,10 +1,24 @@
+
 import { StyleSheet } from "react-native";
 import { colors, radii, spacing } from "../theme/tokens";
 
 export const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.background },
-  pageContent: { padding: spacing.lg, gap: spacing.md, alignItems: "stretch" },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: spacing.md },
+  page: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  pageContent: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    alignItems: "stretch",
+    width: "100%",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    gap: spacing.md,
+  },
   headerCopy: { flex: 1, gap: 4 },
   eyebrow: { color: colors.primary, fontSize: 9, fontWeight: "800", letterSpacing: 1.2 },
   title: { color: colors.textPrimary, fontSize: 25, fontWeight: "700" },
@@ -12,6 +26,7 @@ export const styles = StyleSheet.create({
   refreshButton: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingVertical: 9, paddingHorizontal: spacing.md, borderRadius: radii.md },
   refreshLabel: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   pressed: { opacity: 0.72 },
+
   metricsRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   metricCard: { flexGrow: 1, flexBasis: 145, minHeight: 70, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, justifyContent: "center", gap: 5 },
   metricLabel: { color: colors.textSecondary, fontSize: 8, fontWeight: "800", letterSpacing: 0.7 },
@@ -19,6 +34,7 @@ export const styles = StyleSheet.create({
   metricTeal: { color: colors.primary },
   metricWarning: { color: colors.accent },
   metricDanger: { color: colors.error },
+
   toolbar: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.xs },
   searchBox: { flexGrow: 1, flexBasis: 240, minHeight: 40, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, backgroundColor: colors.surface, paddingHorizontal: spacing.sm, gap: spacing.xs },
   searchGlyph: { color: colors.textSecondary, fontSize: 19 },
@@ -30,26 +46,57 @@ export const styles = StyleSheet.create({
   filterChipTextActive: { color: colors.textPrimary },
   clearFilters: { paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
   clearFiltersText: { color: colors.primary, fontSize: 10, fontWeight: "700" },
-  directoryPanel: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: spacing.md, gap: spacing.sm },
+
+  directoryPanel: {
+    width: "100%",
+    alignSelf: "stretch",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
   directoryHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm },
   directoryTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: "700" },
   directorySubtitle: { color: colors.textSecondary, fontSize: 9, marginTop: 3 },
   directoryMeta: { color: colors.textSecondary, fontSize: 8, fontWeight: "800", letterSpacing: 0.7 },
+
   state: { minHeight: 190, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.lg },
   stateText: { color: colors.textSecondary, fontSize: 10, lineHeight: 16, textAlign: "center" },
   errorTitle: { color: colors.error, fontSize: 12, fontWeight: "700", textAlign: "center" },
   retryText: { color: colors.primary, fontSize: 10, fontWeight: "700", marginTop: spacing.xs },
   emptyTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "700" },
-  table: { minWidth: 1000 },
-  tableHeader: { flexDirection: "row", alignItems: "center", minHeight: 38, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: spacing.xs },
+
+  table: {
+    minWidth: 1035,
+    alignSelf: "stretch",
+  },
+  tableHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 38,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.xs,
+  },
   columnHeading: { color: colors.textSecondary, fontSize: 8, fontWeight: "800", letterSpacing: 0.65 },
-  patientColumn: { width: 210 },
-  emailColumn: { width: 220 },
-  dateColumn: { width: 135 },
-  severityColumn: { width: 145 },
-  statusColumn: { width: 105 },
-  actionsColumn: { width: 220 },
-  tableRow: { flexDirection: "row", alignItems: "center", minHeight: 64, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: spacing.xs },
+
+  patientColumn: { flex: 1.25, minWidth: 155 },
+  emailColumn: { flex: 1.35, minWidth: 155 },
+  dateColumn: { flex: 0.9, minWidth: 115 },
+  severityColumn: { flex: 0.9, minWidth: 120 },
+  statusColumn: { flex: 0.7, minWidth: 85 },
+  actionsColumn: { flex: 1.5, minWidth: 220 },
+
+  tableRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 64,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.xs,
+  },
   tableRowSelected: { backgroundColor: colors.primaryDark },
   patientCell: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs },
   avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.surfaceMuted, alignItems: "center", justifyContent: "center" },
@@ -80,6 +127,7 @@ export const styles = StyleSheet.create({
   actionText: { color: colors.textPrimary, fontSize: 8, fontWeight: "700" },
   actionButtonPrimary: { borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primaryDark, borderRadius: radii.md, paddingHorizontal: 9, paddingVertical: 8 },
   actionPrimaryText: { color: colors.textPrimary, fontSize: 8, fontWeight: "700" },
+
   profilePanel: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, padding: spacing.md, gap: spacing.sm },
   profileHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   profileIdentity: { flex: 1, gap: 3 },

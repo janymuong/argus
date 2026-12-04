@@ -86,6 +86,7 @@ export default function PatientsScreen({ onStartScreening }: { onStartScreening:
   const [profileLoading, setProfileLoading] = useState(false);
   const [error, setError] = useState("");
   const [profileError, setProfileError] = useState("");
+  const [tableViewportWidth, setTableViewportWidth] = useState(0);
 
   const loadDirectory = useCallback(async () => {
     if (!accessToken) {
@@ -213,8 +214,19 @@ export default function PatientsScreen({ onStartScreening }: { onStartScreening:
         ) : rows.length === 0 ? (
           <View style={styles.state}><Text style={styles.emptyTitle}>{search || statusFilter !== "all" || severityFilter !== "all" || dateFilter !== "all" ? "No matching patients" : "No patient accounts"}</Text><Text style={styles.stateText}>Try changing your search or clearing the filters.</Text></View>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator>
-            <View style={styles.table}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator
+            onLayout={(event) =>
+              setTableViewportWidth(event.nativeEvent.layout.width)
+            }
+          >
+            <View
+              style={[
+                styles.table,
+                { width: Math.max(tableViewportWidth, 1035) },
+              ]}
+            >
               <View style={styles.tableHeader}>
                 <Text style={[styles.columnHeading, styles.patientColumn]}>PATIENT</Text>
                 <Text style={[styles.columnHeading, styles.emailColumn]}>EMAIL</Text>
