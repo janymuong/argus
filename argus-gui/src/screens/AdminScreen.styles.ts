@@ -28,7 +28,7 @@ export const styles = StyleSheet.create({
   refresh: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   loading: { minHeight: 70, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   empty: { color: colors.textSecondary, fontSize: 12, paddingVertical: spacing.md },
-  clinicianRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: spacing.md },
+  clinicianRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: spacing.md },
   avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.surfaceMuted, alignItems: "center", justifyContent: "center" },
   avatarText: { color: colors.primary, fontSize: 13, fontWeight: "800" },
   clinicianInfo: { flex: 1, gap: 3 },
@@ -45,4 +45,7 @@ export const styles = StyleSheet.create({
   activateButton: { borderColor: colors.primary, backgroundColor: colors.background },
   accessButtonDisabled: { opacity: 0.55 },
   accessButtonText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
+  passwordResetRow: { width: "100%", flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingTop: spacing.sm },
+  resetInput: { flex: 1, minHeight: 38, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, backgroundColor: colors.background, color: colors.textPrimary, paddingHorizontal: spacing.sm, fontSize: 11 },
+  resetSubmit: { minWidth: 64, minHeight: 36, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.md },
 });
