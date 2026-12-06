@@ -1,6 +1,7 @@
 """GraphQL schema for Argus diagnosis and authentication."""
 
 from io import BytesIO
+import hashlib
 from enum import Enum
 import logging
 import warnings
@@ -17,6 +18,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from strawberry.file_uploads import Upload
 from PIL import Image, UnidentifiedImageError
 from django.utils import timezone
@@ -566,6 +568,65 @@ class Mutation:
         )
 
     @strawberry.mutation
+    def reset_clinician_password(
+        self,
+        info: Info,
+        clinician_id: strawberry.ID,
+        new_password: str,
+    ) -> ClinicianAdminPayload:
+        '''set a clinician password and revoke every previously issued token.'''
+        admin_user = authenticated_user(info)
+        if admin_user is None:
+            return ClinicianAdminPayload(success=False, message="Authentication required.")
+        if admin_user.role != User.Role.ADMIN:
+            return ClinicianAdminPayload(
+                success=False,
+                message="Only administrators can reset clinician passwords.",
+            )
+
+        if not new_password:
+            return ClinicianAdminPayload(success=False, message="A new password is required.")
+
+        try:
+            clinician_pk = int(clinician_id)
+        except (TypeError, ValueError):
+            return ClinicianAdminPayload(success=False, message="The clinician account could not be found.")
+
+        with transaction.atomic():
+            try:
+                clinician = User.objects.select_for_update().get(
+                    pk=clinician_pk, role=User.Role.CLINICIAN
+                )
+            except User.DoesNotExist:
+                return ClinicianAdminPayload(success=False, message="The clinician account could not be found.")
+
+            try:
+                validate_password(new_password, user=clinician)
+            except ValidationError as exc:
+                return ClinicianAdminPayload(success=False, message=" ".join(exc.messages))
+
+            clinician.set_password(new_password)
+            clinician.save(update_fields=["password"])
+
+            # revoke refresh tokens already recorded by SimpleJWT. 
+            # access tokens:
+            # are rejected by the password fingerprint checked in JWT middleware.
+            outstanding = OutstandingToken.objects.filter(user=clinician)
+            for token in outstanding:
+                BlacklistedToken.objects.get_or_create(token=token)
+
+        return ClinicianAdminPayload(
+            success=True,
+            message=f"Password reset for {clinician.username}. They must sign in again.",
+            clinician=ClinicianAccountType(
+                id=strawberry.ID(str(clinician.pk)),
+                username=clinician.username,
+                email=clinician.email,
+                is_active=clinician.is_active,
+            ),
+        )
+
+    @strawberry.mutation
     def review_screening(
         self,
         info: Info,
@@ -836,11 +897,17 @@ class Mutation:
 
 
 
+def _password_fingerprint(user: User) -> str:  # type: ignore
+    '''stable, one-way marker changed whenever Django's stored password changes.'''
+    return hashlib.sha256(user.password.encode("utf-8")).hexdigest()
+
+
 def _issue_tokens(
     user: User, # type: ignore
     message: str,
 ) -> AuthPayload:
     refresh = RefreshToken.for_user(user)
+    refresh["argus_pwd"] = _password_fingerprint(user)
 
     return AuthPayload(
         success=True,
