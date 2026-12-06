@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useAuth } from "../context/AuthContext";
-import { ClinicianAccount, createClinician, fetchClinicians, setClinicianActive } from "../graphql/admin";
+import { ClinicianAccount, createClinician, fetchClinicians, resetClinicianPassword, setClinicianActive } from "../graphql/admin";
 import { colors } from "../theme/tokens";
 import { styles } from "./AdminScreen.styles";
 
@@ -16,6 +16,8 @@ export default function AdminScreen() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [updatingClinicianId, setUpdatingClinicianId] = useState<string | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<string | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
 
   const loadClinicians = useCallback(async () => {
     if (!accessToken) return;
@@ -45,6 +47,20 @@ export default function AdminScreen() {
     } finally {
       setUpdatingClinicianId(null);
     }
+  };
+
+  const submitPasswordReset = async (clinician: ClinicianAccount) => {
+    if (!accessToken || updatingClinicianId) return;
+    if (!resetPassword) { setError("Enter a new password."); return; }
+    setError(""); setNotice(""); setUpdatingClinicianId(clinician.id);
+    try {
+      const result = await resetClinicianPassword(accessToken, clinician.id, resetPassword);
+      if (!result.success) { setError(result.message); return; }
+      setNotice(result.message);
+      setPasswordTarget(null); setResetPassword("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not reset the clinician password.");
+    } finally { setUpdatingClinicianId(null); }
   };
 
   const submit = async () => {
@@ -91,12 +107,28 @@ export default function AdminScreen() {
             <View style={styles.clinicianInfo}><Text style={styles.clinicianName}>{item.username}</Text><Text style={styles.clinicianEmail}>{item.email || "No email listed"}</Text></View>
             <View style={[styles.statusTag, item.isActive ? styles.activeTag : styles.inactiveTag]}><Text style={[styles.statusText, item.isActive ? styles.activeText : styles.inactiveText]}>{item.isActive ? "ACTIVE" : "INACTIVE"}</Text></View>
             <Pressable
+              onPress={() => { setPasswordTarget(passwordTarget === item.id ? null : item.id); setResetPassword(""); setError(""); }}
+              disabled={updatingClinicianId !== null}
+              style={[styles.accessButton, styles.activateButton, updatingClinicianId !== null && styles.accessButtonDisabled]}
+            >
+              <Text style={styles.accessButtonText}>Reset password</Text>
+            </Pressable>
+            <Pressable
               onPress={() => void toggleClinician(item)}
               disabled={updatingClinicianId !== null}
               style={[styles.accessButton, item.isActive ? styles.deactivateButton : styles.activateButton, updatingClinicianId !== null && styles.accessButtonDisabled]}
             >
               {updatingClinicianId === item.id ? <ActivityIndicator color={colors.textPrimary} size="small" /> : <Text style={styles.accessButtonText}>{item.isActive ? "Deactivate" : "Reactivate"}</Text>}
             </Pressable>
+            {passwordTarget === item.id ? (
+              <View style={styles.passwordResetRow}>
+                <TextInput value={resetPassword} onChangeText={setResetPassword} secureTextEntry placeholder="New strong password" placeholderTextColor={colors.textSecondary} style={styles.resetInput} />
+                <Pressable onPress={() => void submitPasswordReset(item)} disabled={updatingClinicianId !== null} style={styles.resetSubmit}>
+                  {updatingClinicianId === item.id ? <ActivityIndicator color={colors.textOnPrimary} size="small" /> : <Text style={styles.submitText}>Save</Text>}
+                </Pressable>
+                <Pressable onPress={() => { setPasswordTarget(null); setResetPassword(""); }}><Text style={styles.refresh}>Cancel</Text></Pressable>
+              </View>
+            ) : null}
           </View>
         ))}
       </View>

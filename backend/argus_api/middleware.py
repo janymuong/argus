@@ -1,6 +1,8 @@
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+import hashlib
+import hmac
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -45,8 +47,19 @@ class JWTAuthenticationMiddleware:
                 return AnonymousUser()
 
             user = get_user_model().objects.get(pk=user_id)
+            if not user.is_active:
+                return AnonymousUser()
 
-            return user if user.is_active else AnonymousUser()
+            token_fingerprint = token.get("argus_pwd")
+            current_fingerprint = hashlib.sha256(
+                user.password.encode("utf-8")
+            ).hexdigest()
+            if not token_fingerprint or not hmac.compare_digest(
+                str(token_fingerprint), current_fingerprint
+            ):
+                return AnonymousUser()
+
+            return user
 
         except (
             TokenError,
