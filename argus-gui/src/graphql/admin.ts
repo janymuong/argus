@@ -81,3 +81,23 @@ export async function setClinicianActive(
   }>(SET_CLINICIAN_ACTIVE_MUTATION, { clinicianId, isActive }, token);
   return data.setClinicianActive;
 }
+
+
+const RESET_CLINICIAN_PASSWORD_MUTATION = `
+  mutation ResetClinicianPassword($clinicianId: ID!, $newPassword: String!) {
+    resetClinicianPassword(clinicianId: $clinicianId, newPassword: $newPassword) {
+      success
+      message
+      clinician { id username email isActive }
+    }
+  }
+`;
+
+export async function resetClinicianPassword(
+  token: string, clinicianId: string, newPassword: string,
+): Promise<{ success: boolean; message: string; clinician: ClinicianAccount | null }> {
+  const data = await request<{
+    resetClinicianPassword: { success: boolean; message: string; clinician: ClinicianAccount | null };
+  }>(RESET_CLINICIAN_PASSWORD_MUTATION, { clinicianId, newPassword }, token);
+  return data.resetClinicianPassword;
+}
