@@ -750,8 +750,17 @@ class Mutation:
     @strawberry.mutation
     def logout(
         self,
+        info: Info,
         refresh_token: str,
     ) -> LogoutPayload:
+        '''revoke only the refresh token belonging to the authenticated user.'''
+        user = authenticated_user(info)
+        if user is None:
+            return LogoutPayload(
+                success=False,
+                message="Authentication required.",
+            )
+
         if not refresh_token:
             return LogoutPayload(
                 success=False,
@@ -760,15 +769,21 @@ class Mutation:
 
         try:
             token = RefreshToken(refresh_token)
-            token.blacklist()
+            token_user_id = token.get("user_id")
+            if token_user_id is None or str(token_user_id) != str(user.pk):
+                return LogoutPayload(
+                    success=False,
+                    message="The refresh token does not belong to this account.",
+                )
 
+            token.blacklist()
             return LogoutPayload(
                 success=True,
                 message="Logged out successfully.",
             )
 
         except TokenError:
-            # Logout should be idempotent from the client's perspective.
+            # an expired or already-revoked token needs no further action.
             return LogoutPayload(
                 success=True,
                 message="Logged out.",
