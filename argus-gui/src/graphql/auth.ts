@@ -202,6 +202,7 @@ export async function fetchMe(
 
 export async function logout(
   refreshToken: string,
+  accessToken: string | null,
 ): Promise<void> {
   await graphqlRequest<{
     logout: {
@@ -213,5 +214,6 @@ export async function logout(
     {
       refreshToken,
     },
+    accessToken,
   );
 }
