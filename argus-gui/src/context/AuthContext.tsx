@@ -149,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       if (refreshToken) {
-        await logoutRequest(refreshToken);
+        await logoutRequest(refreshToken, accessToken);
       }
     } finally {
       await clearSession();
