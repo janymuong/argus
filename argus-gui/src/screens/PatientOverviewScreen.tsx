@@ -164,13 +164,21 @@ export default function PatientOverviewScreen() {
                                     <Text style={styles.cardEyebrow}>
                                         {record.eyeSide === "OD" ? "RIGHT EYE (OD)" : record.eyeSide === "OS" ? "LEFT EYE (OS)" : "EYE NOT SPECIFIED"}
                                     </Text>
-                                    <Text style={styles.screeningTitle}>{record.predictedClass}</Text>
-                                    <Text style={styles.confidenceText}>
-                                        Model confidence: {percent(record.confidence)}
-                                    </Text>
-                                    <Text style={styles.reviewDetail}>
-                                        Model probabilities: {record.allProbabilities.map((item) => `${item.label} ${percent(item.probability)}`).join(" · ")}
-                                    </Text>
+                                    {record.isReviewed ? (
+                                        <>
+                                            <Text style={styles.screeningTitle}>{record.predictedClass}</Text>
+                                            <Text style={styles.reviewDetail}>
+                                                This finding has been reviewed by your clinician.
+                                            </Text>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Text style={styles.screeningTitle}>Clinical review in progress</Text>
+                                            <Text style={styles.reviewDetail}>
+                                                Your screening has been completed. Your clinician is reviewing the information before sharing an assessment with you.
+                                            </Text>
+                                        </>
+                                    )}
                                     <View style={styles.reviewPanel}>
                                         <Text style={styles.cardEyebrow}>CLINICAL REVIEW</Text>
                                         <Text
