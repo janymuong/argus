@@ -109,13 +109,12 @@ export default function ScreeningHistoryScreen() {
                 if (!query) return true;
                 return [
                     record.id,
-                    record.patientUsername,
-                    record.clinicianUsername,
-                    record.predictedClass,
+                    ...(!isPatient ? [record.patientUsername, record.clinicianUsername, record.predictedClass] : []),
+                    ...(isPatient && record.isReviewed ? [record.predictedClass] : []),
                 ].some((value) => value?.toLowerCase().includes(query));
             })
             .sort((a, b) => (parseDate(b.createdAt)?.getTime() ?? 0) - (parseDate(a.createdAt)?.getTime() ?? 0));
-    }, [records, search, dateRange]);
+    }, [records, search, dateRange, isPatient]);
 
     const exportCsv = () => {
         if (Platform.OS !== "web") return;
@@ -201,9 +200,15 @@ export default function ScreeningHistoryScreen() {
                     )}
                     <View style={styles.findingCell}>
                         <Text style={styles.mobileLabel}>FINDING</Text>
-                        <Text style={styles.findingText}>{record.predictedClass || "Unclassified"}</Text>
+                        <Text style={styles.findingText}>
+                            {isPatient && !record.isReviewed
+                                ? "Awaiting clinical review"
+                                : record.predictedClass || "Unclassified"}
+                        </Text>
                         <Text style={styles.confidenceText}>{record.eyeSide === "OD" ? "Right eye (OD)" : record.eyeSide === "OS" ? "Left eye (OS)" : "Eye not specified"}</Text>
-                        <Text style={styles.confidenceText}>{percentage(record.confidence)} confidence</Text>
+                        {(!isPatient || record.isReviewed) && (
+                            <Text style={styles.confidenceText}>{percentage(record.confidence)} confidence</Text>
+                        )}
                     </View>
                     {!isPatient && (
                         <View style={styles.personCell}>
@@ -236,10 +241,18 @@ export default function ScreeningHistoryScreen() {
                                 <Text style={styles.detailValue}>{record.eyeSide === "OD" ? "Right (OD)" : record.eyeSide === "OS" ? "Left (OS)" : "Not specified"}</Text>
                                 <Text style={styles.detailLabel}>Record ID</Text>
                                 <Text style={styles.detailValue}>{record.id}</Text>
-                                <Text style={styles.detailLabel}>Model confidence</Text>
-                                <Text style={styles.detailValue}>{percentage(record.confidence)}</Text>
-                                <Text style={styles.detailLabel}>Model probabilities</Text>
-                                <Text style={styles.reviewMeta}>{record.allProbabilities.map((item) => `${item.label} ${percentage(item.probability)}`).join(" · ")}</Text>
+                                {(!isPatient || record.isReviewed) && (
+                                    <>
+                                        <Text style={styles.detailLabel}>Model confidence</Text>
+                                        <Text style={styles.detailValue}>{percentage(record.confidence)}</Text>
+                                        {!isPatient && (
+                                            <>
+                                                <Text style={styles.detailLabel}>Model probabilities</Text>
+                                                <Text style={styles.reviewMeta}>{record.allProbabilities.map((item) => `${item.label} ${percentage(item.probability)}`).join(" · ")}</Text>
+                                            </>
+                                        )}
+                                    </>
+                                )}
                             </View>
                             <View style={styles.detailPanel}>
                                 <Text style={styles.detailHeading}>CLINICAL REVIEW</Text>
@@ -339,7 +352,7 @@ export default function ScreeningHistoryScreen() {
                         </Pressable>
                     ))}
                     </View>
-                    {Platform.OS === "web" && (
+                    {Platform.OS === "web" && !isPatient && (
                         <Pressable onPress={exportCsv} style={styles.exportButton}>
                             <Text style={styles.exportButtonText}>Export CSV</Text>
                         </Pressable>
