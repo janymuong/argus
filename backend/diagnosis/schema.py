@@ -4,6 +4,7 @@ from io import BytesIO
 import hashlib
 from enum import Enum
 import logging
+import math
 import warnings
 from datetime import datetime
 from typing import Annotated, List, Optional, Union
@@ -848,19 +849,44 @@ class Mutation:
         try:
             model = get_model()
             result = model.predict(pil_image)
+
+            # treat model output as an untrusted boundary. the ONNX wrapper
+            # validates its own output, but this protects the API if the model
+            # adapter is replaced, misconfigured, or unexpectedly regresses.
+            if not isinstance(result, dict):
+                raise ValueError("Model returned an invalid prediction object.")
+
+            class_names = tuple(settings.ARGUS_CLASS_NAMES)
+            raw_probabilities = result["all_probabilities"]
+            if not isinstance(raw_probabilities, dict):
+                raise ValueError("Model returned invalid class probabilities.")
+
+            probabilities = {
+                str(label): float(probability)
+                for label, probability in raw_probabilities.items()
+            }
+            predicted_class = str(result["predicted_class"])
+            confidence = float(result["confidence"])
+
+            if set(probabilities) != set(class_names):
+                raise ValueError("Model class probabilities do not match the configured classes.")
+            if predicted_class not in class_names:
+                raise ValueError("Model returned an unknown predicted class.")
+            if not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in probabilities.values()):
+                raise ValueError("Model returned invalid class probabilities.")
+            if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+                raise ValueError("Model returned invalid confidence.")
+            if not math.isclose(sum(probabilities.values()), 1.0, rel_tol=1e-4, abs_tol=1e-4):
+                raise ValueError("Model class probabilities are not normalized.")
+            if not math.isclose(confidence, probabilities[predicted_class], rel_tol=1e-4, abs_tol=1e-4):
+                raise ValueError("Model confidence does not match its predicted class probability.")
+
         except FileNotFoundError:
             logger.exception("Argus ONNX model file is unavailable.")
             return PredictionError(message="The prediction model is currently unavailable.")
         except Exception:
             logger.exception("Argus prediction failed while processing an uploaded image.")
             return PredictionError(message="The image could not be analysed. Please try another image.")
-
-        probabilities = {
-            str(label): float(probability)
-            for label, probability in result["all_probabilities"].items()
-        }
-        predicted_class = str(result["predicted_class"])
-        confidence = float(result["confidence"])
 
         try:
             with transaction.atomic():
