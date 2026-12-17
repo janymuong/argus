@@ -1,0 +1,100 @@
+{
+  "created_at_utc": "2026-12-17T06:00:10.892553+00:00",
+  "onnx_path": "/home/mu-0/Projects/argus/model/checkpoints/argus_model.onnx",
+  "checkpoint_path": "/home/mu-0/Projects/argus/model/checkpoints/argus_model_best.pt",
+  "status": "passed",
+  "passed": true,
+  "class_names_in_index_order": [
+    "No DR",
+    "Mild",
+    "Moderate",
+    "Severe",
+    "Proliferative DR"
+  ],
+  "image_size": 224,
+  "num_classes": 5,
+  "atol": 0.0001,
+  "rtol": 0.0001,
+  "onnx_sha256": "c9af6c5b8a4dec8465effee1a6b8304d422b5a78cbbc303ae7f37945fd5e7535",
+  "checkpoint_sha256": "a2699e7c79d95cb9e49b107d714af0a8e4ac70ed70d2de7549569dfb38f5f8e3",
+  "onnxruntime_version": "1.30.0",
+  "pytorch_version": "2.15.0+cu132",
+  "images_checked": 3,
+  "results": [
+    {
+      "image": "synthetic-noise",
+      "passed": true,
+      "pytorch_prediction": "Proliferative DR",
+      "onnx_prediction": "Proliferative DR",
+      "predicted_class_agrees": true,
+      "logits_within_tolerance": true,
+      "probabilities_within_tolerance": true,
+      "max_absolute_logit_difference": 2.5153160095214844e-05,
+      "max_absolute_probability_difference": 4.199611068289588e-06,
+      "pytorch_probabilities": {
+        "No DR": 0.1514667122529532,
+        "Mild": 0.06254846336534378,
+        "Moderate": 0.13264955633730288,
+        "Severe": 0.2793006331456152,
+        "Proliferative DR": 0.374034634898785
+      },
+      "onnx_probabilities": {
+        "No DR": 0.15146763071410907,
+        "Mild": 0.0625488426456035,
+        "Moderate": 0.1326492537790738,
+        "Severe": 0.2792964335345469,
+        "Proliferative DR": 0.3740378393266667
+      }
+    },
+    {
+      "image": "synthetic-gradient",
+      "passed": true,
+      "pytorch_prediction": "Proliferative DR",
+      "onnx_prediction": "Proliferative DR",
+      "predicted_class_agrees": true,
+      "logits_within_tolerance": true,
+      "probabilities_within_tolerance": true,
+      "max_absolute_logit_difference": 1.627206802368164e-05,
+      "max_absolute_probability_difference": 3.907594217034127e-06,
+      "pytorch_probabilities": {
+        "No DR": 0.1891710295610591,
+        "Mild": 0.09481342360616314,
+        "Moderate": 0.1850429960702712,
+        "Severe": 0.08414679474109124,
+        "Proliferative DR": 0.44682575602141533
+      },
+      "onnx_probabilities": {
+        "No DR": 0.18916879387344207,
+        "Mild": 0.09481253477053309,
+        "Moderate": 0.18504109593096543,
+        "Severe": 0.08414791180942711,
+        "Proliferative DR": 0.44682966361563237
+      }
+    },
+    {
+      "image": "synthetic-pattern",
+      "passed": true,
+      "pytorch_prediction": "No DR",
+      "onnx_prediction": "No DR",
+      "predicted_class_agrees": true,
+      "logits_within_tolerance": true,
+      "probabilities_within_tolerance": true,
+      "max_absolute_logit_difference": 0.0025787353515625,
+      "max_absolute_probability_difference": 1.3436711349346098e-05,
+      "pytorch_probabilities": {
+        "No DR": 0.5195362460575551,
+        "Mild": 0.46065577316822676,
+        "Moderate": 0.01980798056951262,
+        "Severe": 2.0470557120995115e-10,
+        "Proliferative DR": 5.8629148713190035e-19
+      },
+      "onnx_probabilities": {
+        "No DR": 0.5195496827689045,
+        "Mild": 0.46064813742602445,
+        "Moderate": 0.01980217960060233,
+        "Severe": 2.044687314799554e-10,
+        "Proliferative DR": 5.845502144875766e-19
+      }
+    }
+  ]
+}

@@ -88,8 +88,18 @@ def build_transforms():
 # --------------------------------------------------------------------------- #
 # Model
 # --------------------------------------------------------------------------- #
-def build_model(num_classes=NUM_CLASSES, freeze_backbone=True):
-    model = models.efficientnet_b0(weights=models.EfficientNet_B0_Weights.IMAGENET1K_V1)
+def build_model(num_classes=NUM_CLASSES, freeze_backbone=True, pretrained=True):
+    """Build the classifier architecture. Set pretrained=False for checkpoint verification.
+
+    Training keeps the ImageNet-pretrained default. Verification can recreate the
+    exact architecture without downloading or loading unrelated ImageNet weights.
+    """
+    weights = (
+        models.EfficientNet_B0_Weights.IMAGENET1K_V1
+        if pretrained
+        else None
+    )
+    model = models.efficientnet_b0(weights=weights)
 
     if freeze_backbone:
         for param in model.features.parameters():
