@@ -89,7 +89,13 @@ class PredictionWorkflowTests(TestCase):
         return {
             "predicted_class": "Moderate",
             "confidence": 0.82,
-            "all_probabilities": {"No DR": 0.03, "Mild": 0.10, "Moderate": 0.82, "Severe": 0.05},
+            "all_probabilities": {
+                "No DR": 0.02,
+                "Mild": 0.08,
+                "Moderate": 0.82,
+                "Severe": 0.05,
+                "Proliferative DR": 0.03,
+            },
         }
 
     @patch("diagnosis.schema.get_model")
