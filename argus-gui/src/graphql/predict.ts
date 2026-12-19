@@ -53,6 +53,60 @@ export type PredictionError = {
 
 export type PredictResponse = PredictionResult | PredictionError;
 
+export type IncompleteScreeningSession = {
+  id: string;
+  patientId: string;
+  patientUsername: string;
+  patientEmail: string;
+  createdAt: string;
+  completedEyeSides: ("OD" | "OS")[];
+  records: {
+    id: string;
+    eyeSide: "OD" | "OS";
+    predictedClass: string;
+    confidence: number;
+    allProbabilities: { label: string; probability: number }[];
+  }[];
+};
+
+const INCOMPLETE_SCREENING_SESSIONS_QUERY = `
+  query IncompleteScreeningSessions {
+    incompleteScreeningSessions {
+      id
+      patientId
+      patientUsername
+      patientEmail
+      createdAt
+      completedEyeSides
+      records {
+        id
+        eyeSide
+        predictedClass
+        confidence
+        allProbabilities { label probability }
+      }
+    }
+  }
+`;
+
+export async function fetchIncompleteScreeningSessions(
+  accessToken: string,
+): Promise<IncompleteScreeningSession[]> {
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ query: INCOMPLETE_SCREENING_SESSIONS_QUERY }),
+  });
+  const json = await response.json();
+  if (!response.ok) throw new Error(`Server returned ${response.status}.`);
+  if (json.errors?.length) throw new Error(json.errors[0].message);
+  return (json.data?.incompleteScreeningSessions ?? []) as IncompleteScreeningSession[];
+}
+
 export type PatientOption = {
   id: string;
   username: string;
