@@ -14,6 +14,8 @@ import * as ImagePicker from "expo-image-picker";
 import { useAuth } from "../context/AuthContext";
 import {
   fetchPatients,
+  fetchIncompleteScreeningSessions,
+  IncompleteScreeningSession,
   PatientOption,
   PredictResponse,
   PredictionError,
@@ -54,6 +56,9 @@ export default function ScreeningScreen({
   const [patientsError, setPatientsError] = useState<string | null>(null);
   const [patientPickerOpen, setPatientPickerOpen] = useState(!initialPatient);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("summary");
+  const [incompleteSessions, setIncompleteSessions] = useState<IncompleteScreeningSession[]>([]);
+  const [incompleteLoading, setIncompleteLoading] = useState(false);
+  const [incompleteError, setIncompleteError] = useState<string | null>(null);
 
   const activeImageUri = activeEye === "Right" ? rightImageUri : leftImageUri;
   const activeResult = activeEye === "Right" ? rightResult : leftResult;
@@ -88,6 +93,25 @@ export default function ScreeningScreen({
     load();
     return () => { active = false; };
   }, [accessToken, user?.role, initialPatient]);
+
+  useEffect(() => {
+    let active = true;
+    const loadIncomplete = async () => {
+      if (!accessToken || user?.role !== "CLINICIAN") return;
+      setIncompleteLoading(true);
+      setIncompleteError(null);
+      try {
+        const sessions = await fetchIncompleteScreeningSessions(accessToken);
+        if (active) setIncompleteSessions(sessions);
+      } catch (error: any) {
+        if (active) setIncompleteError(error?.message ?? "Could not load incomplete screenings.");
+      } finally {
+        if (active) setIncompleteLoading(false);
+      }
+    };
+    loadIncomplete();
+    return () => { active = false; };
+  }, [accessToken, user?.role, sessionId, rightResult?.__typename, leftResult?.__typename]);
 
   useEffect(() => {
     if (!initialPatient) return;
@@ -141,6 +165,34 @@ export default function ScreeningScreen({
     }
     const captured = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 1 });
     if (!captured.canceled && captured.assets.length > 0) setActiveImage(captured.assets[0].uri);
+  };
+
+  const resumeIncompleteSession = (session: IncompleteScreeningSession) => {
+    const savedRecord = session.records[0];
+    if (!savedRecord || (savedRecord.eyeSide !== "OD" && savedRecord.eyeSide !== "OS")) return;
+
+    const savedResult: PredictionResult = {
+      __typename: "PredictionResult",
+      screeningRecordId: savedRecord.id,
+      sessionId: session.id,
+      eyeSide: savedRecord.eyeSide,
+      predictedClass: savedRecord.predictedClass,
+      confidence: savedRecord.confidence,
+      allProbabilities: savedRecord.allProbabilities,
+    };
+
+    setSelectedPatientId(session.patientId);
+    setPatients((current) => current.some((patient) => patient.id === session.patientId)
+      ? current
+      : [{ id: session.patientId, username: session.patientUsername, email: session.patientEmail, role: "PATIENT" }, ...current]);
+    setPatientPickerOpen(false);
+    setSessionId(session.id);
+    setRightImageUri(null);
+    setLeftImageUri(null);
+    setRightResult(savedRecord.eyeSide === "OD" ? savedResult : null);
+    setLeftResult(savedRecord.eyeSide === "OS" ? savedResult : null);
+    setActiveEye(savedRecord.eyeSide === "OD" ? "Left" : "Right");
+    setActiveTab("summary");
   };
 
   const analyze = async () => {
@@ -264,6 +316,36 @@ export default function ScreeningScreen({
           <Text style={styles.secondaryButtonText}>{selectedPatient ? "Change patient" : "Select patient"}</Text>
         </Pressable>
       </View>
+
+      {(incompleteLoading || incompleteError || incompleteSessions.length > 0) && !sessionId && (
+        <View style={styles.resumePanel}>
+          <View style={styles.resumePanelHeader}>
+            <View style={styles.resumePanelCopy}>
+              <Text style={styles.resumePanelTitle}>Incomplete screenings</Text>
+              <Text style={styles.helperText}>Resume a session with one saved eye. The saved result is retained; add the missing eye image to continue.</Text>
+            </View>
+            {incompleteLoading && <Text style={styles.resumeMeta}>LOADING</Text>}
+          </View>
+          {incompleteError ? <Text style={styles.errorText}>{incompleteError}</Text> : null}
+          {incompleteSessions.map((session) => {
+            const savedEye = session.completedEyeSides[0];
+            const missingEye = savedEye === "OD" ? "OS" : "OD";
+            const savedRecord = session.records[0];
+            return (
+              <View key={session.id} style={styles.resumeRow}>
+                <View style={styles.resumeRowCopy}>
+                  <Text style={styles.resumePatient}>{session.patientUsername}</Text>
+                  <Text style={styles.resumeMeta}>SESSION #{session.id} · {savedEye} saved · {missingEye} missing</Text>
+                  <Text style={styles.resumeFinding}>{savedRecord?.predictedClass ?? "Existing result saved"}</Text>
+                </View>
+                <Pressable style={styles.resumeButton} onPress={() => resumeIncompleteSession(session)} disabled={loading}>
+                  <Text style={styles.resumeButtonText}>Resume</Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      )}
 
       {patientPickerOpen && (
         <View style={styles.patientPicker}>
