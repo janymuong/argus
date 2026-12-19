@@ -16,7 +16,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -160,6 +160,17 @@ class ScreeningRecordType:
     reviewed_by_username: Optional[str]
     reviewed_at: Optional[datetime]
     is_reviewed: bool
+
+@strawberry.type
+class IncompleteScreeningSessionType:
+    id: strawberry.ID
+    patient_id: strawberry.ID
+    patient_username: str
+    patient_email: str
+    created_at: datetime
+    completed_eye_sides: List[str]
+    records: List[ScreeningRecordType]
+
 
 @strawberry.type
 class PatientProfileType:
@@ -347,6 +358,55 @@ class Query:
                 to_screening_record_type(record) for record in records
             ],
         )
+
+    @strawberry.field
+    def incomplete_screening_sessions(
+        self, info: Info
+    ) -> List[IncompleteScreeningSessionType]:
+        """Return this clinician's resumable sessions containing exactly one eye."""
+        clinician = authenticated_user(info)
+        if clinician is None or clinician.role != User.Role.CLINICIAN:
+            return []
+
+        sessions = (
+            ScreeningSession.objects.filter(
+                clinician=clinician,
+                patient__is_active=True,
+            )
+            .annotate(
+                completed_eye_count=Count(
+                    "eye_records",
+                    filter=Q(eye_records__eye_side__in=["OD", "OS"]),
+                )
+            )
+            .filter(completed_eye_count=1)
+            .select_related("patient", "clinician")
+            .prefetch_related("eye_records__patient", "eye_records__clinician", "eye_records__reviewed_by")
+            .order_by("-created_at")[:25]
+        )
+
+        results = []
+        for session in sessions:
+            records = [
+                record for record in session.eye_records.all()
+                if record.eye_side in {"OD", "OS"}
+            ]
+            # the aggregate and the returned list must agree. if legacy or
+            # concurrently modified data is inconsistent, do not offer resume.
+            if len(records) != 1:
+                continue
+            results.append(
+                IncompleteScreeningSessionType(
+                    id=strawberry.ID(str(session.pk)),
+                    patient_id=strawberry.ID(str(session.patient_id)),
+                    patient_username=session.patient.username,
+                    patient_email=session.patient.email,
+                    created_at=session.created_at,
+                    completed_eye_sides=[record.eye_side for record in records],
+                    records=[to_screening_record_type(record) for record in records],
+                )
+            )
+        return results
 
     @strawberry.field
     def screening_history(self, info: Info,) -> List[ScreeningRecordType]:
