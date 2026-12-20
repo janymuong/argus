@@ -16,8 +16,8 @@ from diagnosis.schema import schema
 User = get_user_model()
 
 PREDICT_MUTATION = """
-mutation Predict($image: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID) {
-  predict(image: $image, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId) {
+mutation Predict($image: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID, $idempotencyKey: String) {
+  predict(image: $image, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId, idempotencyKey: $idempotencyKey) {
     __typename
     ... on PredictionResult {
       screeningRecordId
@@ -74,7 +74,7 @@ class PredictionConcurrencyTests(TransactionTestCase):
             },
         }
 
-    def _execute_in_thread(self, eye_side):
+    def _execute_in_thread(self, eye_side, *, session_id=None, idempotency_key=None):
         close_old_connections()
         try:
             # Fetch thread-local ORM instances on this worker's connection.
@@ -95,7 +95,8 @@ class PredictionConcurrencyTests(TransactionTestCase):
                     "image": upload,
                     "patientId": str(patient.pk),
                     "eyeSide": eye_side,
-                    "sessionId": str(self.session.pk),
+                    "sessionId": str(session_id) if session_id is not None else None,
+                    "idempotencyKey": idempotency_key,
                 },
                 context_value=type(
                     "Context",
@@ -106,7 +107,9 @@ class PredictionConcurrencyTests(TransactionTestCase):
         finally:
             close_old_connections()
 
-    def _run_competing_requests(self, eye_sides):
+    def _run_competing_requests(self, eye_sides, *, session_id="use-fixture", idempotency_key=None):
+        if session_id == "use-fixture":
+            session_id = self.session.pk
         barrier = Barrier(2)
 
         def synchronized_prediction(_image):
@@ -119,10 +122,49 @@ class PredictionConcurrencyTests(TransactionTestCase):
             get_model.return_value.predict.side_effect = synchronized_prediction
             with ThreadPoolExecutor(max_workers=2) as executor:
                 futures = [
-                    executor.submit(self._execute_in_thread, eye)
+                    executor.submit(
+                        self._execute_in_thread, eye,
+                        session_id=session_id, idempotency_key=idempotency_key,
+                    )
                     for eye in eye_sides
                 ]
                 return [future.result(timeout=30) for future in futures]
+
+
+    def test_simultaneous_first_eye_requests_share_one_idempotent_session(self):
+        # a fresh key with no session ID models two requests racing to create
+        # the first eye/session after the client has lost the initial response.
+        barrier = Barrier(2)
+        key = "b4a6e7d8-2c31-4a9b-8c5d-6e7f8a9b0c1d"
+
+        def synchronized_prediction(_image):
+            barrier.wait(timeout=15)
+            return self.model_result()
+
+        with patch("diagnosis.schema.get_model") as get_model:
+            get_model.return_value.predict.side_effect = synchronized_prediction
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [
+                    executor.submit(
+                        self._execute_in_thread, eye,
+                        session_id=None, idempotency_key=key,
+                    )
+                    for eye in ("OD", "OS")
+                ]
+                responses = [future.result(timeout=30) for future in futures]
+
+        self.assertTrue(all(response.errors is None for response in responses))
+        payloads = [response.data["predict"] for response in responses]
+        self.assertEqual(
+            [payload["__typename"] for payload in payloads],
+            ["PredictionResult", "PredictionResult"],
+        )
+        self.assertEqual(payloads[0]["sessionId"], payloads[1]["sessionId"])
+        self.assertEqual(ScreeningSession.objects.count(), 2)  # original fixture + one new session
+        self.assertEqual(
+            set(ScreeningRecord.objects.filter(session_id=payloads[0]["sessionId"]).values_list("eye_side", flat=True)),
+            {"OD", "OS"},
+        )
 
     def test_simultaneous_different_eyes_both_persist_in_one_session(self):
         responses = self._run_competing_requests(["OD", "OS"])
