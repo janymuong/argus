@@ -15,8 +15,8 @@ const isWeb = typeof window !== "undefined";
 export const API_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}/graphql/`;
 
 export const PREDICT_MUTATION = `
-  mutation Predict($file: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID) {
-    predict(image: $file, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId) {
+  mutation Predict($file: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID, $idempotencyKey: String) {
+    predict(image: $file, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId, idempotencyKey: $idempotencyKey) {
       __typename
       ... on PredictionResult {
         screeningRecordId
@@ -59,6 +59,7 @@ export type IncompleteScreeningSession = {
   patientUsername: string;
   patientEmail: string;
   createdAt: string;
+  idempotencyKey: string | null;
   completedEyeSides: ("OD" | "OS")[];
   records: {
     id: string;
@@ -77,6 +78,7 @@ const INCOMPLETE_SCREENING_SESSIONS_QUERY = `
       patientUsername
       patientEmail
       createdAt
+      idempotencyKey
       completedEyeSides
       records {
         id
@@ -164,6 +166,7 @@ export async function runPrediction(
   patientId: string,
   eyeSide: "OD" | "OS",
   sessionId: string | null,
+  idempotencyKey: string | null,
 ): Promise<PredictResponse> {
   const formData = new FormData();
 
@@ -171,7 +174,7 @@ export async function runPrediction(
     "operations",
     JSON.stringify({
       query: PREDICT_MUTATION,
-      variables: { file: null, patientId, eyeSide, sessionId },
+      variables: { file: null, patientId, eyeSide, sessionId, idempotencyKey },
     })
   );
   formData.append("map", JSON.stringify({ "0": ["variables.file"] }));

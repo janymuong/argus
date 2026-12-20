@@ -13,8 +13,8 @@ from diagnosis.schema import schema
 User = get_user_model()
 
 PREDICT_MUTATION = """
-mutation Predict($image: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID) {
-  predict(image: $image, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId) {
+mutation Predict($image: Upload!, $patientId: ID!, $eyeSide: String!, $sessionId: ID, $idempotencyKey: String) {
+  predict(image: $image, patientId: $patientId, eyeSide: $eyeSide, sessionId: $sessionId, idempotencyKey: $idempotencyKey) {
     __typename
     ... on PredictionResult {
       screeningRecordId
@@ -72,7 +72,7 @@ class PredictionWorkflowTests(TestCase):
         request = SimpleNamespace(user=user)
         return SimpleNamespace(request=request)
 
-    def execute_predict(self, user, *, patient=None, eye="OD", session_id=None, upload=None):
+    def execute_predict(self, user, *, patient=None, eye="OD", session_id=None, idempotency_key=None, upload=None):
         return schema.execute_sync(
             PREDICT_MUTATION,
             variable_values={
@@ -80,6 +80,7 @@ class PredictionWorkflowTests(TestCase):
                 "patientId": str((patient or self.patient).pk),
                 "eyeSide": eye,
                 "sessionId": str(session_id) if session_id is not None else None,
+                "idempotencyKey": idempotency_key,
             },
             context_value=self.context(user),
         )
@@ -124,6 +125,56 @@ class PredictionWorkflowTests(TestCase):
             set(ScreeningRecord.objects.values_list("eye_side", flat=True)), {"OD", "OS"}
         )
         self.assertEqual(model.predict.call_count, 2)
+
+
+    @patch("diagnosis.schema.get_model")
+    def test_same_request_key_reuses_session_for_both_eyes(self, get_model_mock):
+        get_model_mock.return_value.predict.return_value = self.model_result()
+        key = "6b2b6c5d-5b31-4bb7-8a2a-2b5d5f2a6e11"
+
+        right = self.execute_predict(self.clinician, eye="OD", idempotency_key=key)
+        left = self.execute_predict(self.clinician, eye="OS", idempotency_key=key)
+
+        self.assertEqual(right.data["predict"]["__typename"], "PredictionResult")
+        self.assertEqual(left.data["predict"]["__typename"], "PredictionResult")
+        self.assertEqual(right.data["predict"]["sessionId"], left.data["predict"]["sessionId"])
+        session = ScreeningSession.objects.get()
+        self.assertEqual(str(session.idempotency_key), key)
+        self.assertEqual(ScreeningRecord.objects.filter(session=session).count(), 2)
+
+    @patch("diagnosis.schema.get_model")
+    def test_retry_of_successful_eye_returns_original_record(self, get_model_mock):
+        get_model_mock.return_value.predict.return_value = self.model_result()
+        key = "8c5d4c6b-7b61-4e5f-9f6b-2f8d6a4c1e20"
+
+        first = self.execute_predict(self.clinician, eye="OD", idempotency_key=key)
+        retry = self.execute_predict(self.clinician, eye="OD", idempotency_key=key)
+
+        self.assertEqual(first.data["predict"]["__typename"], "PredictionResult")
+        self.assertEqual(retry.data["predict"]["__typename"], "PredictionResult")
+        self.assertEqual(first.data["predict"]["screeningRecordId"], retry.data["predict"]["screeningRecordId"])
+        self.assertEqual(ScreeningSession.objects.count(), 1)
+        self.assertEqual(ScreeningRecord.objects.count(), 1)
+        self.assertEqual(get_model_mock.return_value.predict.call_count, 1)
+
+    @patch("diagnosis.schema.get_model")
+    def test_request_key_cannot_be_reused_for_another_patient(self, get_model_mock):
+        get_model_mock.return_value.predict.return_value = self.model_result()
+        key = "9c5d4c6b-7b61-4e5f-9f6b-2f8d6a4c1e20"
+        first = self.execute_predict(self.clinician, eye="OD", idempotency_key=key)
+        second = self.execute_predict(self.clinician, patient=self.other_patient, eye="OD", idempotency_key=key)
+
+        self.assertEqual(first.data["predict"]["__typename"], "PredictionResult")
+        self.assertEqual(second.data["predict"]["__typename"], "PredictionError")
+        self.assertIn("another patient", second.data["predict"]["message"])
+        self.assertEqual(ScreeningSession.objects.count(), 1)
+
+    @patch("diagnosis.schema.get_model")
+    def test_rejects_malformed_request_key_before_inference(self, get_model_mock):
+        response = self.execute_predict(self.clinician, idempotency_key="not-a-uuid")
+        self.assertEqual(response.data["predict"]["__typename"], "PredictionError")
+        self.assertIn("request key is invalid", response.data["predict"]["message"])
+        get_model_mock.assert_not_called()
 
     @patch("diagnosis.schema.get_model")
     def test_rejects_invalid_eye_side_before_model_inference(self, get_model_mock):

@@ -15,10 +15,18 @@ class ScreeningSession(models.Model):
         on_delete=models.PROTECT,
         related_name="conducted_screening_sessions",
     )
+    idempotency_key = models.UUIDField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["clinician", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="unique_clinician_screening_request_key",
+            ),
+        ]
 
     def __str__(self):
         return f"Screening session #{self.pk} for {self.patient.username}"

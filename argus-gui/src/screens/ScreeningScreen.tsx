@@ -27,6 +27,14 @@ import { screeningStyles as styles } from "./ScreeningScreen.styles";
 type EyeSelection = "Left" | "Right";
 type WorkspaceTab = "summary" | "details";
 
+// UUID-shaped request identifier; uniqueness, not secrecy.
+function createScreeningRequestKey(): string {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    return (char === "x" ? random : (random & 0x3) | 0x8).toString(16);
+  });
+}
+
 type ScreeningScreenProps = {
   initialPatient?: PatientOption | null;
 };
@@ -44,6 +52,7 @@ export default function ScreeningScreen({
   const [rightResult, setRightResult] = useState<PredictResponse | null>(null);
   const [leftResult, setLeftResult] = useState<PredictResponse | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [screeningRequestKey, setScreeningRequestKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [patients, setPatients] = useState<PatientOption[]>(
     initialPatient ? [initialPatient] : [],
@@ -124,6 +133,7 @@ export default function ScreeningScreen({
     setRightResult(null);
     setLeftResult(null);
     setSessionId(null);
+    setScreeningRequestKey(null);
   }, [initialPatient]);
 
   const setActiveImage = (uri: string | null) => {
@@ -134,6 +144,7 @@ export default function ScreeningScreen({
       setRightResult(null);
       setLeftResult(null);
       setSessionId(null);
+      setScreeningRequestKey(null);
     } else if (activeEye === "Right") {
       setRightResult(null);
     } else {
@@ -187,6 +198,7 @@ export default function ScreeningScreen({
       : [{ id: session.patientId, username: session.patientUsername, email: session.patientEmail, role: "PATIENT" }, ...current]);
     setPatientPickerOpen(false);
     setSessionId(session.id);
+    setScreeningRequestKey(session.idempotencyKey);
     setRightImageUri(null);
     setLeftImageUri(null);
     setRightResult(savedRecord.eyeSide === "OD" ? savedResult : null);
@@ -209,16 +221,17 @@ export default function ScreeningScreen({
     setLoading(true);
     setActiveTab("summary");
 
-    // One user action processes every selected eye. The first successful
-    // upload creates the session; the second joins that same session. A
-    // successful eye is skipped on retry if the other eye failed.
     let currentSessionId = sessionId;
+    // older resumable sessions have no stored key; keep using the legacy
+    // session-ID path rather than binding a new key to that existing session.
+    const requestKey = screeningRequestKey ?? (sessionId ? null : createScreeningRequestKey());
+    if (requestKey && !screeningRequestKey) setScreeningRequestKey(requestKey);
     let processingEye: "right" | "left" = rightImageUri && rightResult?.__typename !== "PredictionResult" ? "right" : "left";
     try {
       if (rightImageUri && rightResult?.__typename !== "PredictionResult") {
         processingEye = "right";
         const rightResponse = await runPrediction(
-          rightImageUri, accessToken, selectedPatientId, "OD", currentSessionId,
+          rightImageUri, accessToken, selectedPatientId, "OD", currentSessionId, requestKey,
         );
         setRightResult(rightResponse);
         if (rightResponse.__typename === "PredictionError") return;
@@ -229,7 +242,7 @@ export default function ScreeningScreen({
       if (leftImageUri && leftResult?.__typename !== "PredictionResult") {
         processingEye = "left";
         const leftResponse = await runPrediction(
-          leftImageUri, accessToken, selectedPatientId, "OS", currentSessionId,
+          leftImageUri, accessToken, selectedPatientId, "OS", currentSessionId, requestKey,
         );
         setLeftResult(leftResponse);
         if (leftResponse.__typename === "PredictionResult") {
@@ -371,6 +384,7 @@ export default function ScreeningScreen({
                     setRightResult(null);
                     setLeftResult(null);
                     setSessionId(null);
+                    setScreeningRequestKey(null);
                   }}>
                     <View style={styles.patientOptionTextWrap}>
                       <Text style={styles.patientOptionName}>{patient.username}</Text>

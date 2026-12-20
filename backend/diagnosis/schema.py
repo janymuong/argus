@@ -7,6 +7,7 @@ import logging
 import math
 import warnings
 from datetime import datetime
+from uuid import UUID
 from typing import Annotated, List, Optional, Union
 
 import strawberry
@@ -168,6 +169,7 @@ class IncompleteScreeningSessionType:
     patient_username: str
     patient_email: str
     created_at: datetime
+    idempotency_key: Optional[str]
     completed_eye_sides: List[str]
     records: List[ScreeningRecordType]
 
@@ -402,6 +404,7 @@ class Query:
                     patient_username=session.patient.username,
                     patient_email=session.patient.email,
                     created_at=session.created_at,
+                    idempotency_key=(str(session.idempotency_key) if session.idempotency_key else None),
                     completed_eye_sides=[record.eye_side for record in records],
                     records=[to_screening_record_type(record) for record in records],
                 )
@@ -858,6 +861,7 @@ class Mutation:
         patient_id: strawberry.ID,
         eye_side: str = "UNSPECIFIED",
         session_id: Optional[strawberry.ID] = None,
+        idempotency_key: Optional[str] = None,
     ) -> PredictionResponse:
         clinician = authenticated_user(info)
 
@@ -872,6 +876,13 @@ class Mutation:
         if session_id is not None and normalized_eye == "UNSPECIFIED":
             return PredictionError(message="Select right (OD) or left (OS) eye for this screening.")
 
+        parsed_request_key = None
+        if idempotency_key:
+            try:
+                parsed_request_key = UUID(str(idempotency_key))
+            except (TypeError, ValueError, AttributeError):
+                return PredictionError(message="The screening request key is invalid. Start the screening again.")
+
         try:
             patient = User.objects.get(
                 pk=int(patient_id),
@@ -883,10 +894,42 @@ class Mutation:
                 message="Select a valid, active patient before screening."
             )
 
-        # check session ownership and duplicate laterality before reading the
-        # upload or spending time on model inference. re-check under a row lock
-        # immediately before saving to protect against concurrent submissions.
+        # resolve a previously-created request key before inference. 
+        # makes lost-response retries cheap 
+        # and prevents a key being rebound to a different patient.
+        def result_from_saved_record(record, session):
+            return PredictionResult(
+                screening_record_id=strawberry.ID(str(record.pk)),
+                session_id=strawberry.ID(str(session.pk)),
+                eye_side=record.eye_side,
+                predicted_class=record.predicted_class,
+                confidence=record.confidence,
+                all_probabilities=[
+                    ClassProbability(label=label, probability=float(probability))
+                    for label, probability in record.all_probabilities.items()
+                ],
+            )
+
         existing_session = None
+        if parsed_request_key is not None and session_id is None:
+            existing_session = ScreeningSession.objects.filter(
+                clinician=clinician, idempotency_key=parsed_request_key
+            ).first()
+            if existing_session and existing_session.patient_id != patient.pk:
+                return PredictionError(
+                    message="This screening request key is already associated with another patient."
+                )
+            if existing_session:
+                saved_record = ScreeningRecord.objects.filter(
+                    session=existing_session, eye_side=normalized_eye
+                ).first()
+                if saved_record:
+                    return result_from_saved_record(saved_record, existing_session)
+
+        # check session ownership and duplicate laterality before reading the
+        # upload or spending time on model inference. 
+        # re-check under a row lock immediately 
+        # before saving to protect against concurrent submissions.
         if session_id is not None:
             try:
                 existing_session = ScreeningSession.objects.get(
@@ -896,7 +939,14 @@ class Mutation:
                 return PredictionError(
                     message="This screening session is invalid or no longer available."
                 )
-            if existing_session.eye_records.filter(eye_side=normalized_eye).exists():
+            if parsed_request_key and existing_session.idempotency_key != parsed_request_key:
+                return PredictionError(
+                    message="The screening request key does not match this session."
+                )
+            saved_record = existing_session.eye_records.filter(eye_side=normalized_eye).first()
+            if saved_record:
+                if parsed_request_key and existing_session.idempotency_key == parsed_request_key:
+                    return result_from_saved_record(saved_record, existing_session)
                 return PredictionError(
                     message="This eye already has a result in the current screening session."
                 )
@@ -954,15 +1004,41 @@ class Mutation:
                     session = ScreeningSession.objects.select_for_update().get(
                         pk=existing_session.pk, patient=patient, clinician=clinician
                     )
-                    if session.eye_records.filter(eye_side=normalized_eye).exists():
+                    if parsed_request_key and session.idempotency_key != parsed_request_key:
                         return PredictionError(
-                            message="This eye already has a result in the current screening session."
+                            message="The screening request key does not match this session."
+                        )
+                elif parsed_request_key is not None:
+                    # get_or_create is backed by a database uniqueness constraint,
+                    # so simultaneous first-eye requests converge on one session.
+                    session, _created = ScreeningSession.objects.get_or_create(
+                        clinician=clinician,
+                        idempotency_key=parsed_request_key,
+                        defaults={"patient": patient},
+                    )
+                    session = ScreeningSession.objects.select_for_update().get(pk=session.pk)
+                    if session.patient_id != patient.pk:
+                        return PredictionError(
+                            message="This screening request key is already associated with another patient."
                         )
                 else:
+                    # Compatibility for older clients which do not send a key.
                     session = ScreeningSession.objects.create(
                         patient=patient,
                         clinician=clinician,
                     )
+
+                existing_record = ScreeningRecord.objects.filter(
+                    session=session, eye_side=normalized_eye
+                ).select_related("session").first()
+                if existing_record:
+                    if parsed_request_key is None or session.idempotency_key != parsed_request_key:
+                        return PredictionError(
+                            message="This eye already has a result in the current screening session."
+                        )
+                    # An exact retry returns the persisted result rather than
+                    # creating a duplicate or turning a successful request into an error.
+                    return result_from_saved_record(existing_record, session)
 
                 record = ScreeningRecord.objects.create(
                     session=session,
@@ -974,10 +1050,31 @@ class Mutation:
                     all_probabilities=probabilities,
                 )
         except IntegrityError:
-            # The conditional unique constraint is the final guard against
-            # simultaneous submissions of the same eye for one session.
+            # The unique request-key and per-eye constraints are the final
+            # database guards against concurrent duplicate submissions.
+            if parsed_request_key is not None:
+                session = ScreeningSession.objects.filter(
+                    clinician=clinician, idempotency_key=parsed_request_key,
+                    patient=patient,
+                ).first()
+                if session:
+                    existing_record = ScreeningRecord.objects.filter(
+                        session=session, eye_side=normalized_eye
+                    ).first()
+                    if existing_record:
+                        return PredictionResult(
+                            screening_record_id=strawberry.ID(str(existing_record.pk)),
+                            session_id=strawberry.ID(str(session.pk)),
+                            eye_side=existing_record.eye_side,
+                            predicted_class=existing_record.predicted_class,
+                            confidence=existing_record.confidence,
+                            all_probabilities=[
+                                ClassProbability(label=label, probability=float(probability))
+                                for label, probability in existing_record.all_probabilities.items()
+                            ],
+                        )
             return PredictionError(
-                message="This eye already has a result in the current screening session."
+                message="This eye was submitted more than once. Refresh the screening and try again."
             )
         except ScreeningSession.DoesNotExist:
             return PredictionError(
