@@ -165,6 +165,9 @@ class PredictionConcurrencyTests(TransactionTestCase):
             set(ScreeningRecord.objects.filter(session_id=payloads[0]["sessionId"]).values_list("eye_side", flat=True)),
             {"OD", "OS"},
         )
+        completed_session = ScreeningSession.objects.get(pk=payloads[0]["sessionId"])
+        self.assertEqual(completed_session.status, ScreeningSession.Status.COMPLETED)
+        self.assertIsNotNone(completed_session.completed_at)
 
     def test_simultaneous_different_eyes_both_persist_in_one_session(self):
         responses = self._run_competing_requests(["OD", "OS"])
@@ -184,6 +187,9 @@ class PredictionConcurrencyTests(TransactionTestCase):
         self.assertEqual(
             ScreeningRecord.objects.filter(session=self.session).count(), 2
         )
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, ScreeningSession.Status.COMPLETED)
+        self.assertIsNotNone(self.session.completed_at)
         self.assertEqual(ScreeningSession.objects.count(), 1)
 
     def test_simultaneous_same_eye_creates_only_one_record(self):
