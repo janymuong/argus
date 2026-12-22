@@ -14,6 +14,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useAuth } from "../context/AuthContext";
 import {
   fetchPatients,
+  cancelScreeningSession,
   fetchIncompleteScreeningSessions,
   IncompleteScreeningSession,
   PatientOption,
@@ -52,6 +53,7 @@ export default function ScreeningScreen({
   const [rightResult, setRightResult] = useState<PredictResponse | null>(null);
   const [leftResult, setLeftResult] = useState<PredictResponse | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<"IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | null>(null);
   const [screeningRequestKey, setScreeningRequestKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [patients, setPatients] = useState<PatientOption[]>(
@@ -68,6 +70,7 @@ export default function ScreeningScreen({
   const [incompleteSessions, setIncompleteSessions] = useState<IncompleteScreeningSession[]>([]);
   const [incompleteLoading, setIncompleteLoading] = useState(false);
   const [incompleteError, setIncompleteError] = useState<string | null>(null);
+  const [cancellingSessionId, setCancellingSessionId] = useState<string | null>(null);
 
   const activeImageUri = activeEye === "Right" ? rightImageUri : leftImageUri;
   const activeResult = activeEye === "Right" ? rightResult : leftResult;
@@ -133,17 +136,25 @@ export default function ScreeningScreen({
     setRightResult(null);
     setLeftResult(null);
     setSessionId(null);
+    setSessionStatus(null);
     setScreeningRequestKey(null);
   }, [initialPatient]);
 
   const setActiveImage = (uri: string | null) => {
     const currentEyeResult = activeEye === "Right" ? rightResult : leftResult;
-    if (currentEyeResult?.__typename === "PredictionResult") {
+    if (sessionStatus === "CANCELLED" || sessionStatus === "EXPIRED") {
+      setRightResult(null);
+      setLeftResult(null);
+      setSessionId(null);
+      setSessionStatus(null);
+      setScreeningRequestKey(null);
+    } else if (currentEyeResult?.__typename === "PredictionResult") {
       // Replacing an eye that already has a persisted result starts a new
       // encounter, so old and new images are never mixed in one session.
       setRightResult(null);
       setLeftResult(null);
       setSessionId(null);
+      setSessionStatus(null);
       setScreeningRequestKey(null);
     } else if (activeEye === "Right") {
       setRightResult(null);
@@ -198,6 +209,7 @@ export default function ScreeningScreen({
       : [{ id: session.patientId, username: session.patientUsername, email: session.patientEmail, role: "PATIENT" }, ...current]);
     setPatientPickerOpen(false);
     setSessionId(session.id);
+    setSessionStatus("IN_PROGRESS");
     setScreeningRequestKey(session.idempotencyKey);
     setRightImageUri(null);
     setLeftImageUri(null);
@@ -207,8 +219,45 @@ export default function ScreeningScreen({
     setActiveTab("summary");
   };
 
+  const cancelIncompleteSession = async (sessionIdToCancel: string) => {
+    if (!accessToken || cancellingSessionId) return;
+    setCancellingSessionId(sessionIdToCancel);
+    setIncompleteError(null);
+    try {
+      const result = await cancelScreeningSession(accessToken, sessionIdToCancel);
+      if (!result.success) {
+        setIncompleteError(result.message);
+        return;
+      }
+      setIncompleteSessions((current) => current.filter((item) => item.id !== sessionIdToCancel));
+    } catch (error: any) {
+      setIncompleteError(error?.message ?? "Could not cancel this screening session.");
+    } finally {
+      setCancellingSessionId(null);
+    }
+  };
+
+  const cancelCurrentSession = async () => {
+    if (!accessToken || !sessionId || sessionStatus !== "IN_PROGRESS" || cancellingSessionId) return;
+    setCancellingSessionId(sessionId);
+    try {
+      const result = await cancelScreeningSession(accessToken, sessionId);
+      if (!result.success) {
+        if (result.status === "EXPIRED") setSessionStatus("EXPIRED");
+        alert(result.message);
+        return;
+      }
+      setSessionStatus("CANCELLED");
+      setIncompleteSessions((current) => current.filter((item) => item.id !== sessionId));
+    } catch (error: any) {
+      alert(error?.message ?? "Could not cancel this screening session.");
+    } finally {
+      setCancellingSessionId(null);
+    }
+  };
+
   const analyze = async () => {
-    if (loading || (!rightImageUri && !leftImageUri)) return;
+    if (loading || sessionStatus === "CANCELLED" || sessionStatus === "EXPIRED" || (!rightImageUri && !leftImageUri)) return;
     if (!selectedPatientId) {
       alert("Select a patient before running the screening.");
       return;
@@ -227,6 +276,8 @@ export default function ScreeningScreen({
     const requestKey = screeningRequestKey ?? (sessionId ? null : createScreeningRequestKey());
     if (requestKey && !screeningRequestKey) setScreeningRequestKey(requestKey);
     let processingEye: "right" | "left" = rightImageUri && rightResult?.__typename !== "PredictionResult" ? "right" : "left";
+    let rightCompleted = rightResult?.__typename === "PredictionResult";
+    let leftCompleted = leftResult?.__typename === "PredictionResult";
     try {
       if (rightImageUri && rightResult?.__typename !== "PredictionResult") {
         processingEye = "right";
@@ -234,7 +285,14 @@ export default function ScreeningScreen({
           rightImageUri, accessToken, selectedPatientId, "OD", currentSessionId, requestKey,
         );
         setRightResult(rightResponse);
-        if (rightResponse.__typename === "PredictionError") return;
+        if (rightResponse.__typename === "PredictionError") {
+          const message = rightResponse.message.toLowerCase();
+          if (message.includes("expired")) setSessionStatus("EXPIRED");
+          else if (message.includes("closed")) setSessionStatus("CANCELLED");
+          return;
+        }
+        rightCompleted = true;
+        setSessionStatus("IN_PROGRESS");
         currentSessionId = rightResponse.sessionId;
         setSessionId(currentSessionId);
       }
@@ -245,11 +303,20 @@ export default function ScreeningScreen({
           leftImageUri, accessToken, selectedPatientId, "OS", currentSessionId, requestKey,
         );
         setLeftResult(leftResponse);
+        if (leftResponse.__typename === "PredictionError") {
+          const message = leftResponse.message.toLowerCase();
+          if (message.includes("expired")) setSessionStatus("EXPIRED");
+          else if (message.includes("closed")) setSessionStatus("CANCELLED");
+        }
         if (leftResponse.__typename === "PredictionResult") {
+          leftCompleted = true;
+          setSessionStatus("IN_PROGRESS");
           currentSessionId = leftResponse.sessionId;
           setSessionId(currentSessionId);
         }
       }
+      if (rightCompleted && leftCompleted) setSessionStatus("COMPLETED");
+      else if (currentSessionId) setSessionStatus("IN_PROGRESS");
     } catch (error: any) {
       const failure: PredictResponse = {
         __typename: "PredictionError",
@@ -316,7 +383,14 @@ export default function ScreeningScreen({
           <Text style={styles.screenTitle}>Screening</Text>
           <Text style={styles.screenSubtitle}>Retinal image assessment</Text>
         </View>
-        <View style={styles.sessionPill}><Text style={styles.sessionPillText}>{sessionId ? `SESSION #${sessionId}` : "NEW SCREENING"}</Text></View>
+        <View style={styles.sessionHeaderActions}>
+          <View style={styles.sessionPill}><Text style={styles.sessionPillText}>{sessionId ? `SESSION #${sessionId} · ${(sessionStatus ?? "IN_PROGRESS").replace(/_/g, " ")}` : "NEW SCREENING"}</Text></View>
+          {sessionId && sessionStatus === "IN_PROGRESS" && (
+            <Pressable style={styles.headerCancelButton} onPress={cancelCurrentSession} disabled={!!cancellingSessionId || loading}>
+              <Text style={styles.headerCancelButtonText}>{cancellingSessionId === sessionId ? "Cancelling…" : "Cancel session"}</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <View style={styles.patientBar}>
@@ -349,11 +423,16 @@ export default function ScreeningScreen({
                 <View style={styles.resumeRowCopy}>
                   <Text style={styles.resumePatient}>{session.patientUsername}</Text>
                   <Text style={styles.resumeMeta}>SESSION #{session.id} · {savedEye} saved · {missingEye} missing</Text>
-                  <Text style={styles.resumeFinding}>{savedRecord?.predictedClass ?? "Existing result saved"}</Text>
+                  <Text style={styles.resumeFinding}>{savedRecord?.predictedClass ?? "Existing result saved"} · Expires {new Date(session.expiresAt).toLocaleString()}</Text>
                 </View>
-                <Pressable style={styles.resumeButton} onPress={() => resumeIncompleteSession(session)} disabled={loading}>
-                  <Text style={styles.resumeButtonText}>Resume</Text>
-                </Pressable>
+                <View style={styles.resumeActions}>
+                  <Pressable style={styles.resumeButton} onPress={() => resumeIncompleteSession(session)} disabled={loading || !!cancellingSessionId}>
+                    <Text style={styles.resumeButtonText}>Resume</Text>
+                  </Pressable>
+                  <Pressable style={styles.cancelSessionButton} onPress={() => cancelIncompleteSession(session.id)} disabled={loading || !!cancellingSessionId}>
+                    <Text style={styles.cancelSessionButtonText}>{cancellingSessionId === session.id ? "Cancelling…" : "Cancel"}</Text>
+                  </Pressable>
+                </View>
               </View>
             );
           })}
@@ -384,6 +463,7 @@ export default function ScreeningScreen({
                     setRightResult(null);
                     setLeftResult(null);
                     setSessionId(null);
+                    setSessionStatus(null);
                     setScreeningRequestKey(null);
                   }}>
                     <View style={styles.patientOptionTextWrap}>
@@ -425,8 +505,8 @@ export default function ScreeningScreen({
           <Text style={styles.actionBarTitle}>{rightImageUri && leftImageUri ? "Both eye images ready" : rightImageUri ? "Right eye image ready" : leftImageUri ? "Left eye image ready" : "Add at least one eye image"}</Text>
           <Text style={styles.actionBarHint}>Run once to analyze the selected eye images in one screening session.</Text>
         </View>
-        <Pressable style={[styles.primaryButton, ((!rightImageUri && !leftImageUri) || !selectedPatientId || loading || screeningComplete) && styles.primaryButtonDisabled]} onPress={analyze} disabled={(!rightImageUri && !leftImageUri) || !selectedPatientId || loading || screeningComplete}>
-          <Text style={styles.primaryButtonText}>{loading ? "Analyzing eyes…" : "Run screening"}</Text>
+        <Pressable style={[styles.primaryButton, ((!rightImageUri && !leftImageUri) || !selectedPatientId || loading || screeningComplete || sessionStatus === "CANCELLED" || sessionStatus === "EXPIRED") && styles.primaryButtonDisabled]} onPress={analyze} disabled={(!rightImageUri && !leftImageUri) || !selectedPatientId || loading || screeningComplete || sessionStatus === "CANCELLED" || sessionStatus === "EXPIRED"}>
+          <Text style={styles.primaryButtonText}>{loading ? "Analyzing eyes…" : sessionStatus === "CANCELLED" ? "Session cancelled" : sessionStatus === "EXPIRED" ? "Session expired" : "Run screening"}</Text>
         </Pressable>
       </View>
 

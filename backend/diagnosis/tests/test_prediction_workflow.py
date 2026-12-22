@@ -120,6 +120,9 @@ class PredictionWorkflowTests(TestCase):
         self.assertEqual(left_data["eyeSide"], "OS")
 
         self.assertEqual(ScreeningSession.objects.count(), 1)
+        session = ScreeningSession.objects.get()
+        self.assertEqual(session.status, ScreeningSession.Status.COMPLETED)
+        self.assertIsNotNone(session.completed_at)
         self.assertEqual(ScreeningRecord.objects.count(), 2)
         self.assertEqual(
             set(ScreeningRecord.objects.values_list("eye_side", flat=True)), {"OD", "OS"}
@@ -140,7 +143,15 @@ class PredictionWorkflowTests(TestCase):
         self.assertEqual(right.data["predict"]["sessionId"], left.data["predict"]["sessionId"])
         session = ScreeningSession.objects.get()
         self.assertEqual(str(session.idempotency_key), key)
+        self.assertEqual(session.status, ScreeningSession.Status.COMPLETED)
         self.assertEqual(ScreeningRecord.objects.filter(session=session).count(), 2)
+        retry = self.execute_predict(self.clinician, eye="OD", idempotency_key=key)
+        self.assertEqual(retry.data["predict"]["__typename"], "PredictionResult")
+        self.assertEqual(
+            retry.data["predict"]["screeningRecordId"],
+            right.data["predict"]["screeningRecordId"],
+        )
+        self.assertEqual(get_model_mock.return_value.predict.call_count, 2)
 
     @patch("diagnosis.schema.get_model")
     def test_retry_of_successful_eye_returns_original_record(self, get_model_mock):

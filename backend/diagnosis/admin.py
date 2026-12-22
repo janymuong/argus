@@ -5,8 +5,9 @@ from .models import ScreeningRecord, ScreeningSession
 
 @admin.register(ScreeningSession)
 class ScreeningSessionAdmin(admin.ModelAdmin):
-    list_display = ("id", "patient", "clinician", "created_at")
+    list_display = ("id", "patient", "clinician", "status", "created_at", "expires_at", "completed_at", "cancelled_at")
     search_fields = ("patient__username", "clinician__username")
+    list_filter = ("status", "created_at", "expires_at")
     list_select_related = ("patient", "clinician")
     date_hierarchy = "created_at"
 

@@ -3,6 +3,7 @@ import { API_URL } from "./predict";
 export type ScreeningHistoryRecord = {
     id: string;
     sessionId: string | null;
+    sessionStatus: "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "EXPIRED" | null;
     eyeSide: "OD" | "OS" | "UNSPECIFIED";
     patientUsername: string;
     clinicianUsername: string;
@@ -25,6 +26,7 @@ const SCREENING_HISTORY_QUERY = `
     screeningHistory {
       id
       sessionId
+      sessionStatus
       eyeSide
       patientUsername
       clinicianUsername

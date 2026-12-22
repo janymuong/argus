@@ -59,6 +59,8 @@ export type IncompleteScreeningSession = {
   patientUsername: string;
   patientEmail: string;
   createdAt: string;
+  expiresAt: string;
+  status: "IN_PROGRESS";
   idempotencyKey: string | null;
   completedEyeSides: ("OD" | "OS")[];
   records: {
@@ -78,6 +80,8 @@ const INCOMPLETE_SCREENING_SESSIONS_QUERY = `
       patientUsername
       patientEmail
       createdAt
+      expiresAt
+      status
       idempotencyKey
       completedEyeSides
       records {
@@ -107,6 +111,41 @@ export async function fetchIncompleteScreeningSessions(
   if (!response.ok) throw new Error(`Server returned ${response.status}.`);
   if (json.errors?.length) throw new Error(json.errors[0].message);
   return (json.data?.incompleteScreeningSessions ?? []) as IncompleteScreeningSession[];
+}
+
+
+const CANCEL_SCREENING_SESSION_MUTATION = `
+  mutation CancelScreeningSession($sessionId: ID!) {
+    cancelScreeningSession(sessionId: $sessionId) {
+      success
+      message
+      status
+    }
+  }
+`;
+
+export async function cancelScreeningSession(
+  accessToken: string,
+  sessionId: string,
+): Promise<{ success: boolean; message: string; status: string | null }> {
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      query: CANCEL_SCREENING_SESSION_MUTATION,
+      variables: { sessionId },
+    }),
+  });
+  const json = await response.json();
+  if (!response.ok) throw new Error(`Server returned ${response.status}.`);
+  if (json.errors?.length) throw new Error(json.errors[0].message);
+  const result = json.data?.cancelScreeningSession;
+  if (!result) throw new Error("The screening session could not be cancelled.");
+  return result;
 }
 
 export type PatientOption = {
