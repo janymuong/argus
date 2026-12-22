@@ -18,6 +18,19 @@ PROJECT_ROOT = BASE_DIR.parent
 # take precedence over stale shell exports during local development.
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 
+try:
+    ARGUS_SCREENING_SESSION_TTL_HOURS = int(
+        os.environ.get("ARGUS_SCREENING_SESSION_TTL_HOURS", "24")
+    )
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "ARGUS_SCREENING_SESSION_TTL_HOURS must be a positive integer."
+    ) from exc
+if ARGUS_SCREENING_SESSION_TTL_HOURS < 1:
+    raise ImproperlyConfigured(
+        "ARGUS_SCREENING_SESSION_TTL_HOURS must be a positive integer."
+    )
+
 
 def env_bool(name: str, default: bool = False) -> bool:
     """Read a strict boolean environment variable."""
