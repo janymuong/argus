@@ -161,6 +161,7 @@ class ScreeningRecordType:
     reviewed_by_username: Optional[str]
     reviewed_at: Optional[datetime]
     is_reviewed: bool
+    session_status: Optional[str]
 
 @strawberry.type
 class IncompleteScreeningSessionType:
@@ -169,6 +170,8 @@ class IncompleteScreeningSessionType:
     patient_username: str
     patient_email: str
     created_at: datetime
+    expires_at: datetime
+    status: str
     idempotency_key: Optional[str]
     completed_eye_sides: List[str]
     records: List[ScreeningRecordType]
@@ -180,6 +183,13 @@ class PatientProfileType:
     username: str
     email: str
     screening_records: List[ScreeningRecordType]
+
+
+@strawberry.type
+class ScreeningSessionActionPayload:
+    success: bool
+    message: str
+    status: Optional[str] = None
 
 
 @strawberry.type
@@ -261,7 +271,21 @@ def to_screening_record_type(record: ScreeningRecord) -> ScreeningRecordType:
         ),
         reviewed_at=record.reviewed_at,
         is_reviewed=record.is_reviewed,
+        session_status=(record.session.status if record.session_id else None),
     )
+
+def _expire_session_if_needed(session: ScreeningSession, now=None) -> bool:
+    """Persist expiry for an unfinished session whose deadline has passed."""
+    now = now or timezone.now()
+    if (
+        session.status == ScreeningSession.Status.IN_PROGRESS
+        and session.expires_at <= now
+    ):
+        session.status = ScreeningSession.Status.EXPIRED
+        session.save(update_fields=["status"])
+        return True
+    return session.status == ScreeningSession.Status.EXPIRED
+
 
 @strawberry.type
 class Query:
@@ -346,7 +370,7 @@ class Query:
 
         records = (
             ScreeningRecord.objects.select_related(
-                "patient", "clinician", "reviewed_by"
+                "patient", "clinician", "reviewed_by", "session"
             )
             .filter(patient=patient, clinician=clinician)
             .order_by("-created_at")
@@ -370,10 +394,19 @@ class Query:
         if clinician is None or clinician.role != User.Role.CLINICIAN:
             return []
 
+        now = timezone.now()
+        ScreeningSession.objects.filter(
+            clinician=clinician,
+            status=ScreeningSession.Status.IN_PROGRESS,
+            expires_at__lte=now,
+        ).update(status=ScreeningSession.Status.EXPIRED)
+
         sessions = (
             ScreeningSession.objects.filter(
                 clinician=clinician,
                 patient__is_active=True,
+                status=ScreeningSession.Status.IN_PROGRESS,
+                expires_at__gt=now,
             )
             .annotate(
                 completed_eye_count=Count(
@@ -404,6 +437,8 @@ class Query:
                     patient_username=session.patient.username,
                     patient_email=session.patient.email,
                     created_at=session.created_at,
+                    expires_at=session.expires_at,
+                    status=session.status,
                     idempotency_key=(str(session.idempotency_key) if session.idempotency_key else None),
                     completed_eye_sides=[record.eye_side for record in records],
                     records=[to_screening_record_type(record) for record in records],
@@ -428,6 +463,7 @@ class Query:
         records = ScreeningRecord.objects.select_related(
             "patient",
             "clinician",
+            "session",
         )
 
         if user.role == User.Role.CLINICIAN:
@@ -854,6 +890,58 @@ class Mutation:
             )
 
     @strawberry.mutation
+    def cancel_screening_session(
+        self,
+        info: Info,
+        session_id: strawberry.ID,
+    ) -> ScreeningSessionActionPayload:
+        clinician = authenticated_user(info)
+        if clinician is None:
+            return ScreeningSessionActionPayload(success=False, message="Authentication required.")
+        if clinician.role != User.Role.CLINICIAN:
+            return ScreeningSessionActionPayload(
+                success=False,
+                message="Only the clinician who owns a screening session can cancel it.",
+            )
+
+        try:
+            with transaction.atomic():
+                session = ScreeningSession.objects.select_for_update().get(
+                    pk=int(session_id), clinician=clinician
+                )
+                if _expire_session_if_needed(session):
+                    return ScreeningSessionActionPayload(
+                        success=False,
+                        message="This screening session has expired.",
+                        status=session.status,
+                    )
+                if session.status == ScreeningSession.Status.COMPLETED:
+                    return ScreeningSessionActionPayload(
+                        success=False,
+                        message="A completed screening session cannot be cancelled.",
+                        status=session.status,
+                    )
+                if session.status == ScreeningSession.Status.CANCELLED:
+                    return ScreeningSessionActionPayload(
+                        success=True,
+                        message="This screening session is already cancelled.",
+                        status=session.status,
+                    )
+                session.status = ScreeningSession.Status.CANCELLED
+                session.cancelled_at = timezone.now()
+                session.save(update_fields=["status", "cancelled_at"])
+                return ScreeningSessionActionPayload(
+                    success=True,
+                    message="Screening session cancelled. Saved eye results have been preserved.",
+                    status=session.status,
+                )
+        except (ScreeningSession.DoesNotExist, TypeError, ValueError):
+            return ScreeningSessionActionPayload(
+                success=False,
+                message="Screening session not found or you do not have access to it.",
+            )
+
+    @strawberry.mutation
     def predict(
         self,
         info: Info,
@@ -925,6 +1013,10 @@ class Mutation:
                 ).first()
                 if saved_record:
                     return result_from_saved_record(saved_record, existing_session)
+                if _expire_session_if_needed(existing_session):
+                    return PredictionError(message="This screening session has expired. Start a new screening.")
+                if existing_session.status != ScreeningSession.Status.IN_PROGRESS:
+                    return PredictionError(message="This screening session is closed and cannot accept another eye.")
 
         # check session ownership and duplicate laterality before reading the
         # upload or spending time on model inference. 
@@ -950,6 +1042,10 @@ class Mutation:
                 return PredictionError(
                     message="This eye already has a result in the current screening session."
                 )
+            if _expire_session_if_needed(existing_session):
+                return PredictionError(message="This screening session has expired. Start a new screening.")
+            if existing_session.status != ScreeningSession.Status.IN_PROGRESS:
+                return PredictionError(message="This screening session is closed and cannot accept another eye.")
 
         try:
             pil_image = _read_valid_screening_image(image)
@@ -1036,9 +1132,14 @@ class Mutation:
                         return PredictionError(
                             message="This eye already has a result in the current screening session."
                         )
-                    # An exact retry returns the persisted result rather than
-                    # creating a duplicate or turning a successful request into an error.
+                    # An exact retry returns the persisted result even after
+                    # the session has subsequently completed or been closed.
                     return result_from_saved_record(existing_record, session)
+
+                if _expire_session_if_needed(session):
+                    return PredictionError(message="This screening session has expired. Start a new screening.")
+                if session.status != ScreeningSession.Status.IN_PROGRESS:
+                    return PredictionError(message="This screening session is closed and cannot accept another eye.")
 
                 record = ScreeningRecord.objects.create(
                     session=session,
@@ -1049,6 +1150,10 @@ class Mutation:
                     confidence=confidence,
                     all_probabilities=probabilities,
                 )
+                if session.eye_records.filter(eye_side__in=["OD", "OS"]).count() == 2:
+                    session.status = ScreeningSession.Status.COMPLETED
+                    session.completed_at = timezone.now()
+                    session.save(update_fields=["status", "completed_at"])
         except IntegrityError:
             # The unique request-key and per-eye constraints are the final
             # database guards against concurrent duplicate submissions.
