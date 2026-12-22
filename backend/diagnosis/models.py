@@ -1,9 +1,23 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
+
+
+def default_screening_session_expiry():
+    ttl_hours = int(getattr(settings, "ARGUS_SCREENING_SESSION_TTL_HOURS", 24))
+    return timezone.now() + timedelta(hours=ttl_hours)
 
 
 class ScreeningSession(models.Model):
     """One patient/clinician encounter that may contain either or both eyes."""
+
+    class Status(models.TextChoices):
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+        EXPIRED = "EXPIRED", "Expired"
 
     patient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -16,6 +30,15 @@ class ScreeningSession(models.Model):
         related_name="conducted_screening_sessions",
     )
     idempotency_key = models.UUIDField(null=True, blank=True, editable=False)
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.IN_PROGRESS,
+        db_index=True,
+    )
+    expires_at = models.DateTimeField(default=default_screening_session_expiry, db_index=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
