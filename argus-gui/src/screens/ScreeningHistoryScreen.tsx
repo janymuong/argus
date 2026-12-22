@@ -276,7 +276,7 @@ export default function ScreeningHistoryScreen() {
 
                         <Text style={styles.sessionText}>
                             {record.sessionId
-                                ? `Session #${record.sessionId}`
+                                ? `Session #${record.sessionId}${record.sessionStatus ? ` · ${record.sessionStatus.replace(/_/g, " ")}` : ""}`
                                 : "Legacy record"}
                         </Text>
                     </View>
@@ -387,7 +387,7 @@ export default function ScreeningHistoryScreen() {
                                 </Text>
                                 <Text style={styles.detailValue}>
                                     {record.sessionId
-                                        ? `#${record.sessionId}`
+                                        ? `#${record.sessionId}${record.sessionStatus ? ` · ${record.sessionStatus.replace(/_/g, " ")}` : ""}`
                                         : "Legacy record"}
                                 </Text>
 
