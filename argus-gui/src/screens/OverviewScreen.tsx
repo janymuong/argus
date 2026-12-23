@@ -220,10 +220,10 @@ export default function OverviewScreen({
               {latestRecords.map((record) => (
                 <View key={record.id} style={styles.latestResultItem}>
                   <Text style={styles.latestResultEye}>{record.eyeSide === "OD" ? "RIGHT EYE · OD" : record.eyeSide === "OS" ? "LEFT EYE · OS" : "EYE NOT SPECIFIED"}</Text>
-                  <Text style={styles.latestResultFinding}>{record.predictedClass}</Text>
-                  <Text style={styles.latestResultConfidence}>{(record.confidence * 100).toFixed(1)}% confidence</Text>
+                  <Text style={styles.latestResultFinding}>{record.predictedClass ?? "Unclassified"}</Text>
+                  <Text style={styles.latestResultConfidence}>{record.confidence == null ? "—" : `${(record.confidence * 100).toFixed(1)}%`} confidence</Text>
                   <Text style={styles.latestResultProbabilities}>
-                    Model probabilities: {record.allProbabilities.map((item) => `${item.label} ${(item.probability * 100).toFixed(1)}%`).join(" · ")}
+                    Model probabilities: {(record.allProbabilities ?? []).map((item) => `${item.label} ${(item.probability * 100).toFixed(1)}%`).join(" · ")}
                   </Text>
                 </View>
               ))}

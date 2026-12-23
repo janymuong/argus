@@ -166,7 +166,7 @@ export default function PatientOverviewScreen() {
                                     </Text>
                                     {record.isReviewed ? (
                                         <>
-                                            <Text style={styles.screeningTitle}>{record.predictedClass}</Text>
+                                            <Text style={styles.screeningTitle}>{record.predictedClass ?? "Finding unavailable"}</Text>
                                             <Text style={styles.reviewDetail}>
                                                 This finding has been reviewed by your clinician.
                                             </Text>
