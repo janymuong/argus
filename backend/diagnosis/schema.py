@@ -26,7 +26,7 @@ from PIL import Image, UnidentifiedImageError
 from django.utils import timezone
 
 from diagnosis.inference import get_model
-from diagnosis.models import ScreeningRecord, ScreeningSession
+from diagnosis.models import ScreeningAuditEvent, ScreeningRecord, ScreeningSession
 
 
 logger = logging.getLogger(__name__)
@@ -191,7 +191,16 @@ class ScreeningSessionActionPayload:
     message: str
     status: Optional[str] = None
 
-
+@strawberry.type
+class ScreeningAuditEventType:
+    id: strawberry.ID
+    action: str
+    actor_username: Optional[str]
+    session_id: Optional[strawberry.ID]
+    record_id: Optional[strawberry.ID]
+    details: strawberry.scalars.JSON
+    created_at: datetime
+    
 @strawberry.type
 class ScreeningReviewPayload:
     success: bool
@@ -278,6 +287,17 @@ def to_screening_record_type(
         session_status=(record.session.status if record.session_id else None),
     )
 
+def _record_screening_audit(*, action, actor=None, session=None, record=None, details=None):
+    """Persist a minimal, non-clinical audit event inside the caller's transaction."""
+    return ScreeningAuditEvent.objects.create(
+        action=action,
+        actor=actor,
+        session=session,
+        record=record,
+        details=details or {},
+    )
+
+
 def _expire_session_if_needed(session: ScreeningSession, now=None) -> bool:
     """Persist expiry for an unfinished session whose deadline has passed."""
     now = now or timezone.now()
@@ -287,6 +307,11 @@ def _expire_session_if_needed(session: ScreeningSession, now=None) -> bool:
     ):
         session.status = ScreeningSession.Status.EXPIRED
         session.save(update_fields=["status"])
+        _record_screening_audit(
+            action=ScreeningAuditEvent.Action.EXPIRED,
+            session=session,
+            details={"reason": "expiry_deadline"},
+        )
         return True
     return session.status == ScreeningSession.Status.EXPIRED
 
@@ -327,6 +352,32 @@ class Query:
         return [
             to_user_type(patient)
             for patient in patients.order_by("username")[:100]
+        ]
+
+    @strawberry.field
+    def screening_audit_log(self, info: Info, limit: int = 100) -> List[ScreeningAuditEventType]:
+        """Return the authenticated clinician's own audit events only."""
+        clinician = authenticated_user(info)
+        if clinician is None or clinician.role != User.Role.CLINICIAN:
+            return []
+        safe_limit = max(1, min(int(limit), 200))
+        events = (
+            ScreeningAuditEvent.objects
+            .filter(session__clinician=clinician)
+            .select_related("actor", "session", "record")
+            .order_by("-created_at")[:safe_limit]
+        )
+        return [
+            ScreeningAuditEventType(
+                id=strawberry.ID(str(event.pk)),
+                action=event.action,
+                actor_username=event.actor.username if event.actor else None,
+                session_id=strawberry.ID(str(event.session_id)) if event.session_id else None,
+                record_id=strawberry.ID(str(event.record_id)) if event.record_id else None,
+                details=event.details,
+                created_at=event.created_at,
+            )
+            for event in events
         ]
 
     @strawberry.field
@@ -814,6 +865,13 @@ class Mutation:
                     "reviewed_at",
                 ]
             )
+            _record_screening_audit(
+                action=ScreeningAuditEvent.Action.REVIEWED,
+                actor=clinician,
+                session=record.session,
+                record=record,
+                details={"eye_side": record.eye_side, "follow_up_required": follow_up_required},
+            )
 
         record.refresh_from_db()
 
@@ -936,6 +994,11 @@ class Mutation:
                 session.status = ScreeningSession.Status.CANCELLED
                 session.cancelled_at = timezone.now()
                 session.save(update_fields=["status", "cancelled_at"])
+                _record_screening_audit(
+                    action=ScreeningAuditEvent.Action.CANCELLED,
+                    actor=clinician,
+                    session=session,
+                )
                 return ScreeningSessionActionPayload(
                     success=True,
                     message="Screening session cancelled. Saved eye results have been preserved.",
@@ -1156,10 +1219,23 @@ class Mutation:
                     confidence=confidence,
                     all_probabilities=probabilities,
                 )
+                _record_screening_audit(
+                    action=ScreeningAuditEvent.Action.CREATED,
+                    actor=clinician,
+                    session=session,
+                    record=record,
+                    details={"eye_side": normalized_eye},
+                )
                 if session.eye_records.filter(eye_side__in=["OD", "OS"]).count() == 2:
                     session.status = ScreeningSession.Status.COMPLETED
                     session.completed_at = timezone.now()
                     session.save(update_fields=["status", "completed_at"])
+                    _record_screening_audit(
+                        action=ScreeningAuditEvent.Action.COMPLETED,
+                        actor=clinician,
+                        session=session,
+                        details={"eye_sides": ["OD", "OS"]},
+                    )
         except IntegrityError:
             # The unique request-key and per-eye constraints are the final
             # database guards against concurrent duplicate submissions.
