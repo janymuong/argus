@@ -152,9 +152,9 @@ class ScreeningRecordType:
     eye_side: str
     patient_username: str
     clinician_username: str
-    predicted_class: str
-    confidence: float
-    all_probabilities: List[ClassProbability]
+    predicted_class: Optional[str]
+    confidence: Optional[float]
+    all_probabilities: Optional[List[ClassProbability]]
     created_at: datetime
     clinical_assessment: str
     follow_up_required: bool
@@ -247,29 +247,33 @@ def authenticated_user(info: Info):
 
     return user
 
-def to_screening_record_type(record: ScreeningRecord) -> ScreeningRecordType:
+def to_screening_record_type(
+    record: ScreeningRecord, *, disclose_prediction: bool = True
+) -> ScreeningRecordType:
+    """Serialize a screening record, optionally withholding unreviewed model output."""
+    can_disclose = disclose_prediction or record.is_reviewed
     return ScreeningRecordType(
         id=strawberry.ID(str(record.pk)),
         session_id=(strawberry.ID(str(record.session_id)) if record.session_id else None),
         eye_side=record.eye_side,
         patient_username=record.patient.username,
         clinician_username=record.clinician.username,
-        predicted_class=record.predicted_class,
-        confidence=record.confidence,
-        all_probabilities=[
+        predicted_class=(record.predicted_class if can_disclose else None),
+        confidence=(record.confidence if can_disclose else None),
+        all_probabilities=([
             ClassProbability(
                 label=label,
                 probability=float(probability),
             )
             for label, probability in (record.all_probabilities or {}).items()
-        ],
+        ] if can_disclose else None),
         created_at=record.created_at,
-        clinical_assessment=record.clinical_assessment,
-        follow_up_required=record.follow_up_required,
+        clinical_assessment=(record.clinical_assessment if can_disclose else ""),
+        follow_up_required=(record.follow_up_required if can_disclose else False),
         reviewed_by_username=(
-            record.reviewed_by.username if record.reviewed_by else None
+            record.reviewed_by.username if can_disclose and record.reviewed_by else None
         ),
-        reviewed_at=record.reviewed_at,
+        reviewed_at=(record.reviewed_at if can_disclose else None),
         is_reviewed=record.is_reviewed,
         session_status=(record.session.status if record.session_id else None),
     )
@@ -476,7 +480,9 @@ class Query:
             return []
 
         return [
-            to_screening_record_type(record)
+            to_screening_record_type(
+                record, disclose_prediction=(user.role != User.Role.PATIENT)
+            )
             for record in records.order_by("-created_at")
         ]
 
