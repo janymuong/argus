@@ -136,3 +136,40 @@ class ScreeningRecord(models.Model):
             f"Screening for {self.patient.username} "
             f"on {self.created_at:%Y-%m-%d %H:%M}"
         )
+
+
+class ScreeningAuditEvent(models.Model):
+    """Append-only record of significant screening workflow actions."""
+
+    class Action(models.TextChoices):
+        CREATED = "CREATED", "Screening created"
+        REVIEWED = "REVIEWED", "Clinical review completed"
+        CANCELLED = "CANCELLED", "Screening cancelled"
+        EXPIRED = "EXPIRED", "Screening expired"
+        COMPLETED = "COMPLETED", "Screening completed"
+
+    session = models.ForeignKey(
+        ScreeningSession, on_delete=models.SET_NULL,
+        related_name="audit_events", null=True, blank=True,
+    )
+    record = models.ForeignKey(
+        ScreeningRecord, on_delete=models.SET_NULL,
+        related_name="audit_events", null=True, blank=True,
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        related_name="screening_audit_events", null=True, blank=True,
+    )
+    action = models.CharField(max_length=16, choices=Action.choices, db_index=True)
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["session", "-created_at"], name="audit_session_time_idx"),
+            models.Index(fields=["actor", "-created_at"], name="audit_actor_time_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_action_display()} ({self.created_at:%Y-%m-%d %H:%M})"
