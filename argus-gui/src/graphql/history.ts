@@ -7,12 +7,12 @@ export type ScreeningHistoryRecord = {
     eyeSide: "OD" | "OS" | "UNSPECIFIED";
     patientUsername: string;
     clinicianUsername: string;
-    predictedClass: string;
-    confidence: number;
+    predictedClass: string | null;
+    confidence: number | null;
     allProbabilities: {
         label: string;
         probability: number;
-    }[];
+    }[] | null;
     createdAt: string;
     clinicalAssessment: string;
     followUpRequired: boolean;

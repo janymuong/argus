@@ -46,8 +46,8 @@ function formatTime(value: string | null) {
     });
 }
 
-function percentage(value: number) {
-    return `${(value * 100).toFixed(1)}%`;
+function percentage(value: number | null) {
+    return value == null ? "—" : `${(value * 100).toFixed(1)}%`;
 }
 
 export default function ScreeningHistoryScreen() {
@@ -167,7 +167,7 @@ export default function ScreeningHistoryScreen() {
             record.createdAt,
             record.patientUsername,
             record.clinicianUsername,
-            record.predictedClass,
+            record.predictedClass ?? "Awaiting clinical review",
             percentage(record.confidence),
             record.isReviewed ? "Reviewed" : "Pending review",
             record.followUpRequired ? "Yes" : "No",
@@ -424,7 +424,7 @@ export default function ScreeningHistoryScreen() {
                                                     Model probabilities
                                                 </Text>
                                                 <Text style={styles.reviewMeta}>
-                                                    {record.allProbabilities
+                                                    {(record.allProbabilities ?? [])
                                                         .map(
                                                             (item) =>
                                                                 `${item.label} ${percentage(item.probability)}`,
