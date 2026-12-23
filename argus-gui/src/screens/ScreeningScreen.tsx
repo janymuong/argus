@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Image,
   Platform,
@@ -71,6 +71,8 @@ export default function ScreeningScreen({
   const [incompleteLoading, setIncompleteLoading] = useState(false);
   const [incompleteError, setIncompleteError] = useState<string | null>(null);
   const [cancellingSessionId, setCancellingSessionId] = useState<string | null>(null);
+  const galleryPickerOpenRef = useRef(false);
+  const eyeClickRef = useRef<{ eye: EyeSelection; timestamp: number } | null>(null);
 
   const activeImageUri = activeEye === "Right" ? rightImageUri : leftImageUri;
   const activeResult = activeEye === "Right" ? rightResult : leftResult;
@@ -140,8 +142,8 @@ export default function ScreeningScreen({
     setScreeningRequestKey(null);
   }, [initialPatient]);
 
-  const setActiveImage = (uri: string | null) => {
-    const currentEyeResult = activeEye === "Right" ? rightResult : leftResult;
+  const setActiveImage = (uri: string | null, targetEye: EyeSelection = activeEye) => {
+    const currentEyeResult = targetEye === "Right" ? rightResult : leftResult;
     if (sessionStatus === "CANCELLED" || sessionStatus === "EXPIRED") {
       setRightResult(null);
       setLeftResult(null);
@@ -156,23 +158,49 @@ export default function ScreeningScreen({
       setSessionId(null);
       setSessionStatus(null);
       setScreeningRequestKey(null);
-    } else if (activeEye === "Right") {
+    } else if (targetEye === "Right") {
       setRightResult(null);
     } else {
       setLeftResult(null);
     }
-    if (activeEye === "Right") setRightImageUri(uri);
+    if (targetEye === "Right") setRightImageUri(uri);
     else setLeftImageUri(uri);
   };
 
-  const chooseGalleryImage = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      alert("Permission to access photos is required.");
+  const handleEyePanelPress = (eye: EyeSelection) => {
+    // a normal click only changes the active eye; a second click on the same
+    // panel within the double-click window opens the picker for that eye.
+    const now = Date.now();
+    const previousClick = eyeClickRef.current;
+    setActiveEye(eye);
+
+    if (previousClick && previousClick.eye === eye && now - previousClick.timestamp <= 350) {
+      eyeClickRef.current = null;
+      void chooseGalleryImage(eye);
       return;
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 });
-    if (!picked.canceled && picked.assets.length > 0) setActiveImage(picked.assets[0].uri);
+
+    eyeClickRef.current = { eye, timestamp: now };
+  };
+
+  const chooseGalleryImage = async (targetEye: EyeSelection = activeEye) => {
+    // a rapid double click/tap should open the native picker only once.
+    if (galleryPickerOpenRef.current || loading) return;
+    galleryPickerOpenRef.current = true;
+    setActiveEye(targetEye);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        alert("Permission to access photos is required.");
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 });
+      if (!picked.canceled && picked.assets.length > 0) {
+        setActiveImage(picked.assets[0].uri, targetEye);
+      }
+    } finally {
+      galleryPickerOpenRef.current = false;
+    }
   };
 
   const captureImage = async () => {
@@ -349,7 +377,7 @@ export default function ScreeningScreen({
     return (
       <Pressable
         key={eye}
-        onPress={() => setActiveEye(eye)}
+        onPress={() => handleEyePanelPress(eye)}
         style={[styles.eyePanel, active && styles.eyePanelActive]}
       >
         <View style={styles.eyePanelHeader}>
@@ -366,11 +394,17 @@ export default function ScreeningScreen({
             <View style={styles.imagePlaceholder}>
               <View style={styles.placeholderMark}><Text style={styles.placeholderMarkText}>+</Text></View>
               <Text style={styles.placeholderTitle}>No image selected</Text>
-              <Text style={styles.placeholderCopy}>Choose this eye, then add a retinal fundus image.</Text>
+              <Text style={styles.placeholderCopy}>Single-click to select this eye. Double-click to choose its fundus image.</Text>
             </View>
           )}
         </View>
-        <Text style={styles.eyePanelFooter}>{uri ? (eye === "Right" ? rightResult : leftResult)?.__typename === "PredictionResult" ? "Analysis complete" : "Image ready for analysis" : "Awaiting image"}</Text>
+        <Text style={styles.eyePanelFooter}>
+          {uri
+            ? (eye === "Right" ? rightResult : leftResult)?.__typename === "PredictionResult"
+              ? "Analysis complete · double-click to replace image"
+              : "Image ready · double-click to replace"
+            : "Single-click to select · double-click to add image"}
+        </Text>
       </Pressable>
     );
   };
@@ -479,7 +513,7 @@ export default function ScreeningScreen({
       <View style={[styles.workspace, compact && styles.workspaceCompact]}>
         <View style={[styles.toolRail, compact && styles.toolRailCompact]}>
           <Text style={styles.toolRailLabel}>IMAGE TOOLS</Text>
-          <Pressable style={[styles.toolButton, compact && styles.toolButtonCompact]} onPress={chooseGalleryImage} disabled={loading}>
+          <Pressable style={[styles.toolButton, compact && styles.toolButtonCompact]} onPress={() => chooseGalleryImage()} disabled={loading}>
             <Text style={styles.toolButtonGlyph}>＋</Text><Text style={styles.toolButtonText}>Select</Text>
           </Pressable>
           {Platform.OS !== "web" && (
