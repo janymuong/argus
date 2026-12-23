@@ -27,6 +27,7 @@ import { screeningStyles as styles } from "./ScreeningScreen.styles";
 
 type EyeSelection = "Left" | "Right";
 type WorkspaceTab = "summary" | "details";
+const EYE_DOUBLE_CLICK_WINDOW_MS = Platform.OS === "web" ? 600 : 400;
 
 // UUID-shaped request identifier; uniqueness, not secrecy.
 function createScreeningRequestKey(): string {
@@ -72,7 +73,7 @@ export default function ScreeningScreen({
   const [incompleteError, setIncompleteError] = useState<string | null>(null);
   const [cancellingSessionId, setCancellingSessionId] = useState<string | null>(null);
   const galleryPickerOpenRef = useRef(false);
-  const eyeClickRef = useRef<{ eye: EyeSelection; timestamp: number } | null>(null);
+  const eyeClickRef = useRef<EyeSelection | null>(null);
 
   const activeImageUri = activeEye === "Right" ? rightImageUri : leftImageUri;
   const activeResult = activeEye === "Right" ? rightResult : leftResult;
@@ -168,19 +169,20 @@ export default function ScreeningScreen({
   };
 
   const handleEyePanelPress = (eye: EyeSelection) => {
-    // a normal click only changes the active eye; a second click on the same
-    // panel within the double-click window opens the picker for that eye.
-    const now = Date.now();
-    const previousClick = eyeClickRef.current;
+    const previousEye = eyeClickRef.current;
+
+    // Always select the eye that was clicked.
     setActiveEye(eye);
 
-    if (previousClick && previousClick.eye === eye && now - previousClick.timestamp <= 350) {
+    if (previousEye === eye) {
+      // Clicking the same eye again opens its image picker.
       eyeClickRef.current = null;
       void chooseGalleryImage(eye);
       return;
     }
 
-    eyeClickRef.current = { eye, timestamp: now };
+    // First click selects the eye. A subsequent click opens its picker.
+    eyeClickRef.current = eye;
   };
 
   const chooseGalleryImage = async (targetEye: EyeSelection = activeEye) => {
@@ -394,16 +396,16 @@ export default function ScreeningScreen({
             <View style={styles.imagePlaceholder}>
               <View style={styles.placeholderMark}><Text style={styles.placeholderMarkText}>+</Text></View>
               <Text style={styles.placeholderTitle}>No image selected</Text>
-              <Text style={styles.placeholderCopy}>Single-click to select this eye. Double-click to choose its fundus image.</Text>
+              <Text style={styles.placeholderCopy}>Click to select this eye. Click again to choose its fundus image.</Text>
             </View>
           )}
         </View>
         <Text style={styles.eyePanelFooter}>
           {uri
             ? (eye === "Right" ? rightResult : leftResult)?.__typename === "PredictionResult"
-              ? "Analysis complete · double-click to replace image"
-              : "Image ready · double-click to replace"
-            : "Single-click to select · double-click to add image"}
+              ? "Analysis complete · click again to replace image"
+              : "Image ready · click again to replace"
+            : "Click to select · click again to add image"}
         </Text>
       </Pressable>
     );
