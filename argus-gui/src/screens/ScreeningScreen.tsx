@@ -403,9 +403,9 @@ export default function ScreeningScreen({
         <Text style={styles.eyePanelFooter}>
           {uri
             ? (eye === "Right" ? rightResult : leftResult)?.__typename === "PredictionResult"
-              ? "Analysis complete · click again to replace image"
-              : "Image ready · click again to replace"
-            : "Click to select · click again to add image"}
+              ? "Analysis complete; click again to replace image"
+              : "Image ready; click again to replace"
+            : "Click to select; click again to add image"}
         </Text>
       </Pressable>
     );
