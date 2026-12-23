@@ -1,7 +1,8 @@
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 
-from diagnosis.models import ScreeningSession
+from diagnosis.models import ScreeningAuditEvent, ScreeningSession
 
 
 class Command(BaseCommand):
@@ -9,10 +10,22 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.now()
-        updated = ScreeningSession.objects.filter(
-            status=ScreeningSession.Status.IN_PROGRESS,
-            expires_at__lte=now,
-        ).update(status=ScreeningSession.Status.EXPIRED)
+        expired_ids = []
+        with transaction.atomic():
+            sessions = ScreeningSession.objects.select_for_update().filter(
+                status=ScreeningSession.Status.IN_PROGRESS,
+                expires_at__lte=now,
+            )
+            for session in sessions:
+                session.status = ScreeningSession.Status.EXPIRED
+                session.save(update_fields=["status"])
+                ScreeningAuditEvent.objects.create(
+                    action=ScreeningAuditEvent.Action.EXPIRED,
+                    session=session,
+                    details={"reason": "expiry_deadline"},
+                )
+                expired_ids.append(session.pk)
+
         self.stdout.write(
-            self.style.SUCCESS(f"Expired {updated} screening session(s).")
+            self.style.SUCCESS(f"Expired {len(expired_ids)} screening session(s).")
         )
