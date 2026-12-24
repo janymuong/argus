@@ -181,6 +181,8 @@ We had a patient branch inside `ScreeningScreen`, but that is the wrong place to
 
 **Patient dashboard → screening history → patient/clinician records → admin/management → production hardening.**
 
+### next up:
+adding a dedicated audit log section to the clinician sidebar, with a chronological event feed, refresh, event details and a route back to screening history.
 
 
 
