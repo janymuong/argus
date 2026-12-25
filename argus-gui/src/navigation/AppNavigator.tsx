@@ -20,6 +20,7 @@ import type { PatientOption } from "../graphql/predict";
 
 import ScreeningScreen from "../screens/ScreeningScreen";
 import ScreeningHistoryScreen from "../screens/ScreeningHistoryScreen";
+import AuditLogScreen from "../screens/AuditLogScreen";
 import LoginScreen from "../screens/LoginScreen";
 import OverviewScreen from "../screens/OverviewScreen";
 import PatientOverviewScreen from "../screens/PatientOverviewScreen";
@@ -158,13 +159,15 @@ function ClinicianSidebar({
   onScreeningPress,
   onHistoryPress,
   onPatientsPress,
+  onAuditLogPress,
   onSignOut,
 }: {
-  activeSection: "Home" | "Screening" | "History" | "Patients";
+  activeSection: "Home" | "Screening" | "History" | "Patients" | "Audit";
   onHomePress: () => void;
   onScreeningPress: () => void;
   onHistoryPress: () => void;
   onPatientsPress: () => void;
+  onAuditLogPress: () => void;
   onSignOut: () => void;
 }) {
   return (
@@ -210,6 +213,13 @@ function ClinicianSidebar({
           icon="♙"
           active={activeSection === "Patients"}
           onPress={onPatientsPress}
+        />
+
+        <SidebarItem
+          label="Audit log"
+          icon="▤"
+          active={activeSection === "Audit"}
+          onPress={onAuditLogPress}
         />
       </View>
 
@@ -359,7 +369,7 @@ function TopBar({
   role: string;
   patient?: boolean;
   admin?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Clinicians";
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians";
 
 }) {
   const initial =
@@ -378,7 +388,9 @@ function TopBar({
           ? "Screening history"
           : activeSection === "Patients"
             ? "Patients"
-            : "Overview";
+            : activeSection === "Audit"
+              ? "Audit log"
+              : "Overview";
 
 
   return (
@@ -445,7 +457,7 @@ function ClinicianShell({
   logout: () => Promise<void>;
 }) {
   const [activeSection, setActiveSection] =
-    useState<"Home" | "Screening" | "History" | "Patients">("Home");
+    useState<"Home" | "Screening" | "History" | "Patients" | "Audit">("Home");
 
   // This state is used to pass the selected patient to the ScreeningScreen when navigating from the OverviewScreen. 
   // It allows the clinician to select a patient and then go directly to the screening for that patient.
@@ -476,6 +488,10 @@ function ClinicianShell({
     setActiveSection("Patients");
   };
 
+  const goAuditLog = () => {
+    setActiveSection("Audit");
+  };
+
   return (
     <View style={styles.appShell}>
       <ClinicianSidebar
@@ -484,6 +500,7 @@ function ClinicianShell({
         onScreeningPress={goScreening}
         onHistoryPress={goHistory}
         onPatientsPress={goPatients}
+        onAuditLogPress={goAuditLog}
         onSignOut={() => void logout()}
       />
 
@@ -501,6 +518,8 @@ function ClinicianShell({
             <ScreeningHistoryScreen />
           ) : activeSection === "Patients" ? (
             <PatientsScreen onStartScreening={startScreeningForPatient} />
+          ) : activeSection === "Audit" ? (
+            <AuditLogScreen onOpenHistory={goHistory} />
           ) : (
             <OverviewScreen
               onOpenScreening={goScreening}
