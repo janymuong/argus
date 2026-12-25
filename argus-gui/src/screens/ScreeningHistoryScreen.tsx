@@ -108,17 +108,25 @@ export default function ScreeningHistoryScreen() {
                     Number(dateRange) * 24 * 60 * 60 * 1000,
                 );
 
-        return [...records]
-            .filter((record) => {
-                const date = parseDate(record.createdAt);
+        const groups = new Map<string, ScreeningHistoryRecord[]>();
+        for (const record of records) {
+            const key = record.sessionId
+                ? `session-${record.sessionId}`
+                : `legacy-${record.id}`;
+            const group = groups.get(key) ?? [];
+            group.push(record);
+            groups.set(key, group);
+        }
 
-                if (cutoff && (!date || date < cutoff)) {
-                    return false;
-                }
-
+        return Array.from(groups.values())
+            .filter((group) => {
+                const latestDate = Math.max(
+                    ...group.map((record) => parseDate(record.createdAt)?.getTime() ?? 0),
+                );
+                if (cutoff && latestDate < cutoff.getTime()) return false;
                 if (!query) return true;
 
-                return [
+                return group.some((record) => [
                     record.id,
                     ...(!isPatient
                         ? [
@@ -130,16 +138,44 @@ export default function ScreeningHistoryScreen() {
                     ...(isPatient && record.isReviewed
                         ? [record.predictedClass]
                         : []),
-                ].some((value) =>
-                    value?.toLowerCase().includes(query),
-                );
+                ].some((value) => value?.toLowerCase().includes(query)));
             })
+            .flat()
             .sort(
                 (a, b) =>
                     (parseDate(b.createdAt)?.getTime() ?? 0) -
                     (parseDate(a.createdAt)?.getTime() ?? 0),
             );
     }, [records, search, dateRange, isPatient]);
+
+    const screeningGroups = useMemo(() => {
+        const groups = new Map<string, {
+            key: string;
+            sessionId: string | null;
+            sessionStatus: ScreeningHistoryRecord["sessionStatus"];
+            records: ScreeningHistoryRecord[];
+        }>();
+
+        for (const record of filteredRecords) {
+            const key = record.sessionId
+                ? `session-${record.sessionId}`
+                : `legacy-${record.id}`;
+            const existing = groups.get(key);
+
+            if (existing) {
+                existing.records.push(record);
+            } else {
+                groups.set(key, {
+                    key,
+                    sessionId: record.sessionId,
+                    sessionStatus: record.sessionStatus,
+                    records: [record],
+                });
+            }
+        }
+
+        return Array.from(groups.values());
+    }, [filteredRecords]);
 
     const exportCsv = () => {
         if (Platform.OS !== "web") return;
@@ -254,7 +290,7 @@ export default function ScreeningHistoryScreen() {
         }
     };
 
-    const renderRecord = (record: ScreeningHistoryRecord) => {
+    const renderRecord = (record: ScreeningHistoryRecord, grouped = false) => {
         const expanded = expandedRecord === record.id;
 
         return (
@@ -274,11 +310,13 @@ export default function ScreeningHistoryScreen() {
                             </Text>
                         </View>
 
-                        <Text style={styles.sessionText}>
-                            {record.sessionId
-                                ? `Session #${record.sessionId}${record.sessionStatus ? ` · ${record.sessionStatus.replace(/_/g, " ")}` : ""}`
-                                : "Legacy record"}
-                        </Text>
+                        {!grouped && (
+                            <Text style={styles.sessionText}>
+                                {record.sessionId
+                                    ? `Session #${record.sessionId}${record.sessionStatus ? ` · ${record.sessionStatus.replace(/_/g, " ")}` : ""}`
+                                    : "Legacy record"}
+                            </Text>
+                        )}
                     </View>
 
                     {!isPatient && (
@@ -744,7 +782,7 @@ export default function ScreeningHistoryScreen() {
                             SCREENING RECORDS
                         </Text>
                         <Text style={styles.recordCount}>
-                            {filteredRecords.length} records
+                            {screeningGroups.length} screenings · {filteredRecords.length} eye records
                         </Text>
                     </View>
 
@@ -808,7 +846,49 @@ export default function ScreeningHistoryScreen() {
                         </Text>
                     </View>
 
-                    {filteredRecords.map(renderRecord)}
+                    {screeningGroups.map((group) => (
+                        <View key={group.key} style={styles.sessionGroup}>
+                            <View style={styles.sessionGroupHeader}>
+                                <View style={styles.sessionGroupCopy}>
+                                    <Text style={styles.sessionGroupTitle}>
+                                        {group.sessionId
+                                            ? `Screening session #${group.sessionId}`
+                                            : "Legacy screening"}
+                                    </Text>
+                                    <Text style={styles.sessionGroupMeta}>
+                                        {group.sessionStatus
+                                            ? group.sessionStatus.replace(/_/g, " ")
+                                            : "Historical record"}
+                                        {" · "}
+                                        {group.records.length === 2
+                                            ? "Both eyes"
+                                            : group.records.length === 1
+                                                ? "1 eye recorded"
+                                                : `${group.records.length} eye records`}
+                                    </Text>
+                                </View>
+                                <View style={styles.eyePills}>
+                                    {group.records
+                                        .slice()
+                                        .sort((a, b) => {
+                                            const order = (side: string) =>
+                                                side === "OS" ? 0 : side === "OD" ? 1 : 2;
+                                            return order(a.eyeSide) - order(b.eyeSide);
+                                        })
+                                        .map((record) => (
+                                            <Text key={record.id} style={styles.eyePill}>
+                                                {record.eyeSide === "OD"
+                                                    ? "Right eye"
+                                                    : record.eyeSide === "OS"
+                                                        ? "Left eye"
+                                                        : "Eye"}
+                                            </Text>
+                                        ))}
+                                </View>
+                            </View>
+                            {group.records.map((record) => renderRecord(record, true))}
+                        </View>
+                    ))}
                 </View>
             )}
         </ScrollView>

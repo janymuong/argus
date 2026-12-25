@@ -3,6 +3,56 @@ import { StyleSheet } from "react-native";
 import { colors, radii, spacing } from "../theme/tokens";
 
 export const styles = StyleSheet.create({
+    sessionGroup: {
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: radii.lg,
+        backgroundColor: colors.surface,
+        padding: spacing.md,
+        gap: spacing.md,
+    },
+    sessionGroupHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        gap: spacing.md,
+        paddingBottom: spacing.sm,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+    },
+    sessionGroupCopy: {
+        flex: 1,
+        minWidth: 180,
+        gap: 4,
+    },
+    sessionGroupTitle: {
+        color: colors.textPrimary,
+        fontSize: 14,
+        fontWeight: "700",
+    },
+    sessionGroupMeta: {
+        color: colors.textSecondary,
+        fontSize: 11,
+        textTransform: "capitalize",
+    },
+    eyePills: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: spacing.xs,
+    },
+    eyePill: {
+        color: colors.primary,
+        backgroundColor: colors.surfaceMuted,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: radii.pill,
+        overflow: "hidden",
+        paddingHorizontal: spacing.sm,
+        paddingVertical: 4,
+        fontSize: 10,
+        fontWeight: "700",
+    },
     container: {
         flex: 1,
         backgroundColor: colors.background,
