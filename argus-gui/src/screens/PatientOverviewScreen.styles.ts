@@ -94,6 +94,41 @@ const styles = StyleSheet.create({
         fontSize: 12,
         flex: 1,
     },
+    sessionStatusPanel: {
+        marginTop: spacing.md,
+        padding: spacing.md,
+        borderRadius: radii.md,
+        borderWidth: 1,
+        backgroundColor: colors.surfaceMuted,
+        borderColor: colors.border,
+    },
+    sessionStatusComplete: {
+        borderLeftWidth: 3,
+        borderLeftColor: colors.success,
+    },
+    sessionStatusProgress: {
+        borderLeftWidth: 3,
+        borderLeftColor: colors.primary,
+    },
+    sessionStatusPending: {
+        borderLeftWidth: 3,
+        borderLeftColor: colors.accent,
+    },
+    sessionStatusClosed: {
+        borderLeftWidth: 3,
+        borderLeftColor: colors.textSecondary,
+    },
+    sessionStatusTitle: {
+        color: colors.textPrimary,
+        fontSize: 13,
+        fontWeight: "700",
+    },
+    sessionStatusCopy: {
+        color: colors.textSecondary,
+        fontSize: 12,
+        lineHeight: 18,
+        marginTop: spacing.xs,
+    },
     reviewPanel: {
         marginTop: spacing.lg,
         padding: spacing.md,
