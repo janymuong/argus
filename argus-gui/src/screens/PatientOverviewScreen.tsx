@@ -67,6 +67,60 @@ export default function PatientOverviewScreen() {
             : record.id === latest.id)
         : [];
 
+    const latestSessionStatus = latestSessionRecords[0]?.sessionStatus ?? null;
+    const latestSessionFullyReviewed = latestSessionRecords.length > 0
+        && latestSessionRecords.every((record) => record.isReviewed);
+
+    const getPatientStatus = () => {
+        if (latestSessionStatus === "IN_PROGRESS") {
+            return {
+                title: "Screening in progress",
+                description: "Your clinician has started this screening and may still be completing the other eye. You will see an update when the session is complete.",
+                tone: "progress" as const,
+            };
+        }
+
+        if (latestSessionStatus === "COMPLETED" && latestSessionFullyReviewed) {
+            return {
+                title: "Clinical review complete",
+                description: "Your screening session and the clinical review of its recorded eye results are complete.",
+                tone: "complete" as const,
+            };
+        }
+
+        if (latestSessionStatus === "COMPLETED") {
+            return {
+                title: "Screening complete · awaiting clinical review",
+                description: "Your clinician has completed image capture. The results will be shared here as each eye is clinically reviewed.",
+                tone: "pending" as const,
+            };
+        }
+
+        if (latestSessionStatus === "CANCELLED" || latestSessionStatus === "EXPIRED") {
+            return {
+                title: latestSessionStatus === "CANCELLED" ? "Screening session cancelled" : "Screening session expired",
+                description: "This screening session is closed. Any recorded eye information remains listed below; please speak with your clinical team about the next step.",
+                tone: "closed" as const,
+            };
+        }
+
+        if (latestSessionFullyReviewed) {
+            return {
+                title: "Clinical review complete",
+                description: "Your clinician has reviewed the available screening record.",
+                tone: "complete" as const,
+            };
+        }
+
+        return {
+            title: "Awaiting clinical review",
+            description: "Your screening record is available. Your clinician will share an assessment here once the review is complete.",
+            tone: "pending" as const,
+        };
+    };
+
+    const patientStatus = latest ? getPatientStatus() : null;
+
     const formatDate = (value?: string | null) => {
         if (!value) return "—";
 
@@ -159,6 +213,18 @@ export default function PatientOverviewScreen() {
                             <Text style={styles.screeningCopy}>
                                 Screening date: {formatDate(latest.createdAt)}
                             </Text>
+                            {patientStatus && (
+                                <View style={[
+                                    styles.sessionStatusPanel,
+                                    patientStatus.tone === "complete" && styles.sessionStatusComplete,
+                                    patientStatus.tone === "progress" && styles.sessionStatusProgress,
+                                    patientStatus.tone === "pending" && styles.sessionStatusPending,
+                                    patientStatus.tone === "closed" && styles.sessionStatusClosed,
+                                ]}>
+                                    <Text style={styles.sessionStatusTitle}>{patientStatus.title}</Text>
+                                    <Text style={styles.sessionStatusCopy}>{patientStatus.description}</Text>
+                                </View>
+                            )}
                             {latestSessionRecords.map((record) => (
                                 <View key={record.id} style={styles.reviewPanel}>
                                     <Text style={styles.cardEyebrow}>
@@ -175,7 +241,11 @@ export default function PatientOverviewScreen() {
                                         <>
                                             <Text style={styles.screeningTitle}>Clinical review in progress</Text>
                                             <Text style={styles.reviewDetail}>
-                                                Your screening has been completed. Your clinician is reviewing the information before sharing an assessment with you.
+                                                {record.sessionStatus === "IN_PROGRESS"
+                                                    ? "This eye's result is saved. Your clinician may still be completing the other eye before reviewing the screening."
+                                                    : record.sessionStatus === "CANCELLED" || record.sessionStatus === "EXPIRED"
+                                                        ? "This eye's result was saved before the session closed. Please speak with your clinical team about the next step."
+                                                        : "This eye's result is awaiting clinical review. Your clinician will share an assessment here when the review is complete."}
                                             </Text>
                                         </>
                                     )}
