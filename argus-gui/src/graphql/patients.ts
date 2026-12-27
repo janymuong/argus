@@ -16,6 +16,7 @@ const PATIENT_DETAIL_QUERY = `
             screeningRecords {
                 id
                 sessionId
+                sessionStatus
                 eyeSide
                 patientUsername
                 clinicianUsername
