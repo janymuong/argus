@@ -25,6 +25,7 @@ type AuthContextValue = {
     email: string
   ) => Promise<AuthPayload>;
   logout: () => Promise<void>;
+  logoutLocal: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -144,6 +145,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return payload;
   };
 
+  const logoutLocal = async () => {
+    await clearSession();
+    setAccessToken(null);
+    setUser(null);
+  };
+
   const logout = async () => {
     const refreshToken = await storage.get(REFRESH_TOKEN_KEY);
 
@@ -166,6 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       register,
       logout,
+      logoutLocal,
     }),
     [user, accessToken, loading],
   );
