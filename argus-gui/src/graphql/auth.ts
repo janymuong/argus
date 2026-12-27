@@ -217,3 +217,26 @@ export async function logout(
     accessToken,
   );
 }
+const CHANGE_MY_PASSWORD_MUTATION = `
+  mutation ChangeMyPassword($currentPassword: String!, $newPassword: String!) {
+    changeMyPassword(currentPassword: $currentPassword, newPassword: $newPassword) {
+      success
+      message
+    }
+  }
+`;
+
+export async function changeMyPassword(
+  currentPassword: string,
+  newPassword: string,
+  accessToken: string,
+): Promise<{ success: boolean; message: string }> {
+  const data = await graphqlRequest<{
+    changeMyPassword: { success: boolean; message: string };
+  }>(
+    CHANGE_MY_PASSWORD_MUTATION,
+    { currentPassword, newPassword },
+    accessToken,
+  );
+  return data.changeMyPassword;
+}
