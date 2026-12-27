@@ -141,6 +141,12 @@ class LogoutPayload:
 
 
 @strawberry.type
+class AccountActionPayload:
+    success: bool
+    message: str
+
+
+@strawberry.type
 class ClassProbability:
     label: str
     probability: float
@@ -952,6 +958,56 @@ class Mutation:
                 success=True,
                 message="Logged out.",
             )
+
+    @strawberry.mutation
+    def change_my_password(
+        self,
+        info: Info,
+        current_password: str,
+        new_password: str,
+    ) -> AccountActionPayload:
+        """Change the authenticated account password and revoke all existing tokens."""
+        user = authenticated_user(info)
+        if user is None:
+            return AccountActionPayload(success=False, message="Authentication required.")
+        if not current_password or not new_password:
+            return AccountActionPayload(
+                success=False,
+                message="Current password and new password are required.",
+            )
+
+        with transaction.atomic():
+            try:
+                account = User.objects.select_for_update().get(pk=user.pk)
+            except User.DoesNotExist:
+                return AccountActionPayload(success=False, message="Account not found.")
+
+            if not account.is_active:
+                return AccountActionPayload(success=False, message="This account is inactive.")
+            if not account.check_password(current_password):
+                return AccountActionPayload(success=False, message="Your current password is incorrect.")
+            if account.check_password(new_password):
+                return AccountActionPayload(
+                    success=False,
+                    message="Choose a new password different from your current password.",
+                )
+
+            try:
+                validate_password(new_password, user=account)
+            except ValidationError as exc:
+                return AccountActionPayload(success=False, message=" ".join(exc.messages))
+
+            account.set_password(new_password)
+            account.save(update_fields=["password"])
+
+            outstanding = OutstandingToken.objects.filter(user=account)
+            for token in outstanding:
+                BlacklistedToken.objects.get_or_create(token=token)
+
+        return AccountActionPayload(
+            success=True,
+            message="Password changed successfully. Please sign in again.",
+        )
 
     @strawberry.mutation
     def cancel_screening_session(
