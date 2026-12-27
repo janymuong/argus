@@ -166,7 +166,48 @@ export default function PatientsScreen({ onStartScreening }: { onStartScreening:
   const cycleDate = () => setDateFilter(value => value === "all" ? "7-days" : value === "7-days" ? "30-days" : "all");
 
   const profileRecords = profile?.screeningRecords ?? [];
+  const profileSessions = useMemo(() => {
+    const grouped = new Map<string, {
+      key: string;
+      sessionId: string | null;
+      sessionStatus: ScreeningHistoryRecord["sessionStatus"];
+      records: ScreeningHistoryRecord[];
+    }>();
+
+    for (const record of profileRecords) {
+      const key = record.sessionId ? `session-${record.sessionId}` : `legacy-${record.id}`;
+      const current = grouped.get(key);
+      if (current) {
+        current.records.push(record);
+      } else {
+        grouped.set(key, {
+          key,
+          sessionId: record.sessionId,
+          sessionStatus: record.sessionStatus,
+          records: [record],
+        });
+      }
+    }
+
+    return Array.from(grouped.values()).map(group => ({
+      ...group,
+      records: [...group.records].sort((a, b) => {
+        const order = { OS: 0, OD: 1, UNSPECIFIED: 2 };
+        return order[a.eyeSide] - order[b.eyeSide];
+      }),
+    }));
+  }, [profileRecords]);
   const profileFollowUps = profileRecords.filter(record => record.followUpRequired).length;
+
+  const sessionStatusLabel = (status: ScreeningHistoryRecord["sessionStatus"]) => {
+    switch (status) {
+      case "IN_PROGRESS": return "In progress";
+      case "COMPLETED": return "Capture complete";
+      case "CANCELLED": return "Cancelled";
+      case "EXPIRED": return "Expired";
+      default: return "Legacy record";
+    }
+  };
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} showsVerticalScrollIndicator={false}>
@@ -272,8 +313,69 @@ export default function PatientsScreen({ onStartScreening }: { onStartScreening:
           </View>
           {profileLoading ? <View style={styles.profileState}><ActivityIndicator color={colors.primary} /><Text style={styles.stateText}>Loading screening history…</Text></View> : profileError ? <View style={styles.profileState}><Text style={styles.errorTitle}>Profile unavailable</Text><Text style={styles.stateText}>{profileError}</Text><Pressable onPress={() => void openPatient(selected)}><Text style={styles.retryText}>Retry</Text></Pressable></View> : profile ? (
             <>
-              <View style={styles.profileMetrics}><View style={styles.profileMetric}><Text style={styles.profileMetricValue}>{profileRecords.length}</Text><Text style={styles.profileMetricLabel}>SCREENINGS</Text></View><View style={styles.profileMetric}><Text style={[styles.profileMetricValue, profileFollowUps > 0 && styles.metricWarning]}>{profileFollowUps}</Text><Text style={styles.profileMetricLabel}>FOLLOW-UP FLAGS</Text></View><Pressable onPress={() => onStartScreening(selected)} style={styles.profileStartButton}><Text style={styles.profileStartText}>Start screening →</Text></Pressable></View>
-              {profileRecords.length === 0 ? <Text style={styles.stateText}>No screening records are available for this patient yet.</Text> : profileRecords.map(record => <View key={record.id} style={styles.historyRow}><View style={styles.historyMain}><Text style={styles.historyResult}>{resultLabel(record.predictedClass)}</Text><Text style={styles.historyDate}>{formatDate(record.createdAt)} · {record.eyeSide === "OD" ? "Right eye (OD)" : record.eyeSide === "OS" ? "Left eye (OS)" : "Eye not specified"} · {record.confidence == null ? "—" : `${(record.confidence * 100).toFixed(1)}%`} confidence{record.sessionId ? ` · Session #${record.sessionId}` : ""}</Text></View><Text style={[styles.historyReview, record.isReviewed ? styles.reviewed : styles.pending]}>{record.isReviewed ? "Reviewed" : "Pending"}</Text><Text style={styles.historyFollow}>{record.followUpRequired ? "Follow-up required" : "No follow-up"}</Text></View>)}
+              <View style={styles.profileMetrics}>
+                <View style={styles.profileMetric}>
+                  <Text style={styles.profileMetricValue}>{profileSessions.length}</Text>
+                  <Text style={styles.profileMetricLabel}>SCREENING SESSIONS</Text>
+                </View>
+                <View style={styles.profileMetric}>
+                  <Text style={styles.profileMetricValue}>{profileRecords.length}</Text>
+                  <Text style={styles.profileMetricLabel}>EYE RECORDS</Text>
+                </View>
+                <View style={styles.profileMetric}>
+                  <Text style={[styles.profileMetricValue, profileFollowUps > 0 && styles.metricWarning]}>{profileFollowUps}</Text>
+                  <Text style={styles.profileMetricLabel}>FOLLOW-UP FLAGS</Text>
+                </View>
+                <Pressable onPress={() => onStartScreening(selected)} style={styles.profileStartButton}>
+                  <Text style={styles.profileStartText}>Start screening →</Text>
+                </Pressable>
+              </View>
+              {profileSessions.length === 0 ? (
+                <Text style={styles.stateText}>No screening records are available for this patient yet.</Text>
+              ) : profileSessions.map(session => (
+                <View key={session.key} style={styles.sessionCard}>
+                  <View style={styles.sessionHeading}>
+                    <View style={styles.sessionHeadingMain}>
+                      <Text style={styles.sessionTitle}>Screening · {formatDate(session.records[0]?.createdAt)}</Text>
+                      <Text style={styles.sessionMeta}>
+                        {session.sessionId ? `Session #${session.sessionId}` : "Older screening record"}
+                        {` · ${session.records.length} ${session.records.length === 1 ? "eye" : "eyes"} recorded`}
+                      </Text>
+                    </View>
+                    <Text style={[
+                      styles.sessionStatus,
+                      session.sessionStatus === "COMPLETED" ? styles.sessionStatusComplete :
+                        session.sessionStatus === "IN_PROGRESS" ? styles.sessionStatusProgress :
+                          session.sessionStatus === "CANCELLED" || session.sessionStatus === "EXPIRED" ? styles.sessionStatusClosed :
+                            styles.sessionStatusLegacy,
+                    ]}>{sessionStatusLabel(session.sessionStatus)}</Text>
+                  </View>
+                  <View style={styles.sessionEyes}>
+                    {session.records.map(record => (
+                      <View key={record.id} style={styles.sessionEyeCard}>
+                        <Text style={styles.sessionEyeLabel}>
+                          {record.eyeSide === "OD" ? "RIGHT EYE (OD)" : record.eyeSide === "OS" ? "LEFT EYE (OS)" : "EYE NOT SPECIFIED"}
+                        </Text>
+                        <Text style={styles.sessionFinding}>{resultLabel(record.predictedClass)}</Text>
+                        <Text style={styles.sessionEyeMeta}>
+                          {record.confidence == null ? "Confidence unavailable" : `${(record.confidence * 100).toFixed(1)}% model confidence`}
+                        </Text>
+                        <Text style={[styles.historyReview, record.isReviewed ? styles.reviewed : styles.pending]}>
+                          {record.isReviewed ? "Clinically reviewed" : "Awaiting review"}
+                        </Text>
+                        {record.isReviewed && record.clinicalAssessment ? (
+                          <Text style={styles.sessionAssessment}>{record.clinicalAssessment}</Text>
+                        ) : null}
+                        {record.isReviewed ? (
+                          <Text style={styles.sessionFollowUp}>
+                            Follow-up: {record.followUpRequired ? "Required" : "Not indicated"}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
             </>
           ) : <Text style={styles.stateText}>This patient profile is not available.</Text>}
         </View>
