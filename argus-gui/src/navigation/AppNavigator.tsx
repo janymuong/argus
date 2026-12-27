@@ -27,6 +27,7 @@ import PatientOverviewScreen from "../screens/PatientOverviewScreen";
 import PatientsScreen from "../screens/PatientsScreen";
 import AdminScreen from "../screens/AdminScreen";
 import RegisterScreen from "../screens/RegisterScreen";
+import SettingsScreen from "../screens/SettingsScreen";
 
 import Logo from "../components/Logo";
 
@@ -160,14 +161,16 @@ function ClinicianSidebar({
   onHistoryPress,
   onPatientsPress,
   onAuditLogPress,
+  onSettingsPress,
   onSignOut,
 }: {
-  activeSection: "Home" | "Screening" | "History" | "Patients" | "Audit";
+  activeSection: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Settings";
   onHomePress: () => void;
   onScreeningPress: () => void;
   onHistoryPress: () => void;
   onPatientsPress: () => void;
   onAuditLogPress: () => void;
+  onSettingsPress: () => void;
   onSignOut: () => void;
 }) {
   return (
@@ -233,7 +236,8 @@ function ClinicianSidebar({
         <SidebarItem
           label="Settings"
           icon="⚙"
-          disabled
+          active={activeSection === "Settings"}
+          onPress={onSettingsPress}
         />
       </View>
 
@@ -271,11 +275,13 @@ function PatientSidebar({
   activeSection,
   onHomePress,
   onHistoryPress,
+  onSettingsPress,
   onSignOut,
 }: {
-  activeSection: "Home" | "History";
+  activeSection: "Home" | "History" | "Settings";
   onHomePress: () => void;
   onHistoryPress: () => void;
+  onSettingsPress: () => void;
   onSignOut: () => void;
 }) {
 
@@ -305,6 +311,13 @@ function PatientSidebar({
           icon="◷"
           active={activeSection === "History"}
           onPress={onHistoryPress}
+        />
+
+        <SidebarItem
+          label="Settings"
+          icon="⚙"
+          active={activeSection === "Settings"}
+          onPress={onSettingsPress}
         />
 
       </View>
@@ -369,7 +382,7 @@ function TopBar({
   role: string;
   patient?: boolean;
   admin?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians";
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "Settings";
 
 }) {
   const initial =
@@ -377,9 +390,9 @@ function TopBar({
 
 
   const pageTitle = admin
-    ? "Clinician management"
+    ? activeSection === "Settings" ? "Settings" : "Clinician management"
     : patient
-      ? activeSection === "History"
+      ? activeSection === "Settings" ? "Settings" : activeSection === "History"
         ? "Screening history"
         : "Overview"
       : activeSection === "Screening"
@@ -390,7 +403,9 @@ function TopBar({
             ? "Patients"
             : activeSection === "Audit"
               ? "Audit log"
-              : "Overview";
+              : activeSection === "Settings"
+                ? "Settings"
+                : "Overview";
 
 
   return (
@@ -457,7 +472,7 @@ function ClinicianShell({
   logout: () => Promise<void>;
 }) {
   const [activeSection, setActiveSection] =
-    useState<"Home" | "Screening" | "History" | "Patients" | "Audit">("Home");
+    useState<"Home" | "Screening" | "History" | "Patients" | "Audit" | "Settings">("Home");
 
   // This state is used to pass the selected patient to the ScreeningScreen when navigating from the OverviewScreen. 
   // It allows the clinician to select a patient and then go directly to the screening for that patient.
@@ -484,6 +499,10 @@ function ClinicianShell({
     setActiveSection("History");
   };
 
+  const goSettings = () => {
+    setActiveSection("Settings");
+  };
+
   const goPatients = () => {
     setActiveSection("Patients");
   };
@@ -501,6 +520,7 @@ function ClinicianShell({
         onHistoryPress={goHistory}
         onPatientsPress={goPatients}
         onAuditLogPress={goAuditLog}
+        onSettingsPress={goSettings}
         onSignOut={() => void logout()}
       />
 
@@ -520,6 +540,8 @@ function ClinicianShell({
             <PatientsScreen onStartScreening={startScreeningForPatient} />
           ) : activeSection === "Audit" ? (
             <AuditLogScreen onOpenHistory={goHistory} />
+          ) : activeSection === "Settings" ? (
+            <SettingsScreen />
           ) : (
             <OverviewScreen
               onOpenScreening={goScreening}
@@ -540,6 +562,7 @@ function ClinicianShell({
  */
 
 function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }) {
+  const [activeSection, setActiveSection] = useState<"Clinicians" | "Settings">("Clinicians");
   return (
     <View style={styles.appShell}>
       <View style={styles.sidebar}>
@@ -547,9 +570,13 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
         <View style={styles.sidebarDivider} />
         <View style={styles.navigationSection}>
           <Text style={styles.navigationLabel}>ADMINISTRATION</Text>
-          <SidebarItem label="Clinician accounts" icon="♙" active />
+          <SidebarItem label="Clinician accounts" icon="♙" active={activeSection === "Clinicians"} onPress={() => setActiveSection("Clinicians")} />
         </View>
         <View style={styles.sidebarSpacer} />
+        <View style={styles.navigationSection}>
+          <Text style={styles.navigationLabel}>SYSTEM</Text>
+          <SidebarItem label="Settings" icon="⚙" active={activeSection === "Settings"} onPress={() => setActiveSection("Settings")} />
+        </View>
         <View style={styles.sidebarDivider} />
         <Pressable onPress={() => void logout()} style={styles.signOutButton}>
           <View style={styles.signOutIcon}><Text style={styles.signOutIconText}>↪</Text></View>
@@ -557,8 +584,8 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
         </Pressable>
       </View>
       <View style={styles.mainArea}>
-        <TopBar username={user.username} role={user.role} admin />
-        <View style={styles.contentArea}><AdminScreen /></View>
+        <TopBar username={user.username} role={user.role} admin activeSection={activeSection === "Settings" ? "Settings" : "Clinicians"} />
+        <View style={styles.contentArea}>{activeSection === "Settings" ? <SettingsScreen /> : <AdminScreen />}</View>
       </View>
     </View>
   );
@@ -579,7 +606,7 @@ function PatientShell({
   logout: () => Promise<void>;
 }) {
   const [activeSection, setActiveSection] =
-    useState<"Home" | "History">("Home");
+    useState<"Home" | "History" | "Settings">("Home");
 
   const goHome = () => {
     setActiveSection("Home");
@@ -589,12 +616,17 @@ function PatientShell({
     setActiveSection("History");
   };
 
+  const goSettings = () => {
+    setActiveSection("Settings");
+  };
+
   return (
     <View style={styles.appShell}>
       <PatientSidebar
         activeSection={activeSection}
         onHomePress={goHome}
         onHistoryPress={goHistory}
+        onSettingsPress={goSettings}
         onSignOut={() => void logout()}
       />
 
@@ -609,6 +641,8 @@ function PatientShell({
         <View style={styles.contentArea}>
           {activeSection === "History" ? (
             <ScreeningHistoryScreen />
+          ) : activeSection === "Settings" ? (
+            <SettingsScreen />
           ) : (
             <PatientOverviewScreen />
           )}
