@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     ActivityIndicator,
+    Platform,
     Pressable,
+    TextInput,
     ScrollView,
     Text,
     View,
@@ -87,6 +89,8 @@ export default function AuditLogScreen({ onOpenHistory }: AuditLogScreenProps) {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState("");
+    const [search, setSearch] = useState("");
+    const [actionFilter, setActionFilter] = useState("ALL");
 
     const isClinician = user?.role === "CLINICIAN";
 
@@ -131,6 +135,52 @@ export default function AuditLogScreen({ onOpenHistory }: AuditLogScreenProps) {
         screenings: events.filter((event) => event.action === "CREATED").length,
         closed: events.filter((event) => event.action === "CANCELLED" || event.action === "EXPIRED").length,
     }), [events]);
+
+    const filteredEvents = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        return events.filter((event) => {
+            const matchesAction = actionFilter === "ALL"
+                || (actionFilter === "CLOSED"
+                    ? event.action === "CANCELLED" || event.action === "EXPIRED"
+                    : event.action === actionFilter);
+            if (!matchesAction) return false;
+            if (!query) return true;
+            const searchable = [
+                ACTION_LABELS[event.action] ?? event.action,
+                event.actorUsername ?? "System",
+                event.sessionId ?? "",
+                event.recordId ?? "",
+                getEventDetails(event),
+                event.createdAt,
+            ].join(" ").toLowerCase();
+            return searchable.includes(query);
+        });
+    }, [events, search, actionFilter]);
+
+    const exportCsv = () => {
+        if (Platform.OS !== "web" || filteredEvents.length === 0) return;
+        const escapeCsv = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+        const headers = ["Event", "Action", "Date", "Actor", "Session ID", "Record ID", "Details"];
+        const rows = filteredEvents.map((event) => [
+            event.id,
+            ACTION_LABELS[event.action] ?? event.action,
+            event.createdAt,
+            event.actorUsername ?? "System",
+            event.sessionId ?? "",
+            event.recordId ?? "",
+            getEventDetails(event),
+        ]);
+        const csv = [headers, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "argus-audit-log.csv";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
 
     if (!isClinician) {
         return (
@@ -207,9 +257,45 @@ export default function AuditLogScreen({ onOpenHistory }: AuditLogScreenProps) {
                     </View>
 
                     <View style={styles.sectionHeader}>
-                        <Text style={styles.sectionTitle}>Recent activity</Text>
-                        <Text style={styles.sectionMeta}>Newest first · up to 200 events</Text>
+                        <View>
+                            <Text style={styles.sectionTitle}>Recent activity</Text>
+                            <Text style={styles.sectionMeta}>Newest first · up to 200 events</Text>
+                        </View>
+                        {Platform.OS === "web" ? (
+                            <Pressable onPress={exportCsv} disabled={filteredEvents.length === 0} style={[styles.exportButton, filteredEvents.length === 0 && styles.refreshButtonDisabled]}>
+                                <Text style={styles.refreshText}>Export CSV</Text>
+                            </Pressable>
+                        ) : null}
                     </View>
+
+                    {events.length > 0 ? (
+                        <View style={styles.filters}>
+                            <TextInput
+                                value={search}
+                                onChangeText={setSearch}
+                                placeholder="Search actor, session, record or event details…"
+                                placeholderTextColor={colors.textSecondary}
+                                style={styles.searchInput}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                accessibilityLabel="Search audit events"
+                            />
+                            <View style={styles.filterRow}>
+                                {[
+                                    { value: "ALL", label: "All events" },
+                                    { value: "CREATED", label: "Created" },
+                                    { value: "REVIEWED", label: "Reviewed" },
+                                    { value: "COMPLETED", label: "Completed" },
+                                    { value: "CLOSED", label: "Cancelled / expired" },
+                                ].map((option) => (
+                                    <Pressable key={option.value} onPress={() => setActionFilter(option.value)} style={[styles.filterChip, actionFilter === option.value && styles.filterChipActive]}>
+                                        <Text style={[styles.filterChipText, actionFilter === option.value && styles.filterChipTextActive]}>{option.label}</Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                            <Text style={styles.sectionMeta}>Showing {filteredEvents.length} of {events.length} loaded events</Text>
+                        </View>
+                    ) : null}
 
                     {events.length === 0 ? (
                         <View style={styles.stateCard}>
@@ -218,9 +304,17 @@ export default function AuditLogScreen({ onOpenHistory }: AuditLogScreenProps) {
                                 Screening creation, completion, cancellation, expiry and clinical review events will appear here as they occur.
                             </Text>
                         </View>
+                    ) : filteredEvents.length === 0 ? (
+                        <View style={styles.stateCard}>
+                            <Text style={styles.stateTitle}>No matching events</Text>
+                            <Text style={styles.stateText}>Try a different search term or event filter.</Text>
+                            <Pressable onPress={() => { setSearch(""); setActionFilter("ALL"); }}>
+                                <Text style={styles.historyLinkText}>Clear filters</Text>
+                            </Pressable>
+                        </View>
                     ) : (
                         <View style={styles.eventList}>
-                            {events.map((event) => {
+                            {filteredEvents.map((event) => {
                                 const details = getEventDetails(event);
                                 const hasRelatedScreening = Boolean(event.sessionId || event.recordId);
 
