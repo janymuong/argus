@@ -74,9 +74,6 @@ const styles = StyleSheet.create({
     sidebarItemPressed: {
         backgroundColor: colors.surfaceMuted,
     },
-    sidebarItemDisabled: {
-        opacity: 0.42,
-    },
     sidebarIcon: {
         width: 30,
         height: 30,
@@ -95,9 +92,6 @@ const styles = StyleSheet.create({
     sidebarIconTextActive: {
         color: colors.primary,
     },
-    sidebarIconTextDisabled: {
-        color: colors.textSecondary,
-    },
     sidebarItemText: {
         flex: 1,
         color: colors.textSecondary,
@@ -107,15 +101,6 @@ const styles = StyleSheet.create({
     sidebarItemTextActive: {
         color: colors.textPrimary,
         fontWeight: "700",
-    },
-    sidebarItemTextDisabled: {
-        color: colors.textSecondary,
-    },
-    comingSoon: {
-        color: colors.textSecondary,
-        fontSize: 7,
-        fontWeight: "700",
-        letterSpacing: 0.7,
     },
     sidebarSpacer: {
         flex: 1,

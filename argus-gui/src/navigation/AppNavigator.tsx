@@ -28,6 +28,7 @@ import PatientsScreen from "../screens/PatientsScreen";
 import AdminScreen from "../screens/AdminScreen";
 import RegisterScreen from "../screens/RegisterScreen";
 import SettingsScreen from "../screens/SettingsScreen";
+import PatientInformationScreen from "../screens/PatientInformationScreen";
 
 import Logo from "../components/Logo";
 
@@ -90,26 +91,20 @@ function SidebarItem({
   label,
   icon,
   active = false,
-  disabled = false,
   onPress,
 }: {
   label: string;
   icon: string;
   active?: boolean;
-  disabled?: boolean;
   onPress?: () => void;
 }) {
   return (
     <Pressable
-      onPress={disabled ? undefined : onPress}
-      disabled={disabled}
+      onPress={onPress}
       style={({ pressed }) => [
         styles.sidebarItem,
         active && styles.sidebarItemActive,
-        disabled && styles.sidebarItemDisabled,
-        pressed &&
-        !disabled &&
-        styles.sidebarItemPressed,
+        pressed && styles.sidebarItemPressed,
       ]}
     >
       <View
@@ -122,7 +117,6 @@ function SidebarItem({
           style={[
             styles.sidebarIconText,
             active && styles.sidebarIconTextActive,
-            disabled && styles.sidebarIconTextDisabled,
           ]}
         >
           {icon}
@@ -133,17 +127,11 @@ function SidebarItem({
         style={[
           styles.sidebarItemText,
           active && styles.sidebarItemTextActive,
-          disabled && styles.sidebarItemTextDisabled,
         ]}
       >
         {label}
       </Text>
 
-      {disabled && (
-        <Text style={styles.comingSoon}>
-          SOON
-        </Text>
-      )}
     </Pressable>
   );
 }
@@ -276,12 +264,16 @@ function PatientSidebar({
   onHomePress,
   onHistoryPress,
   onSettingsPress,
+  onAboutPress,
+  onHelpPress,
   onSignOut,
 }: {
-  activeSection: "Home" | "History" | "Settings";
+  activeSection: "Home" | "History" | "Settings" | "About" | "Help";
   onHomePress: () => void;
   onHistoryPress: () => void;
   onSettingsPress: () => void;
+  onAboutPress: () => void;
+  onHelpPress: () => void;
   onSignOut: () => void;
 }) {
 
@@ -330,13 +322,15 @@ function PatientSidebar({
         <SidebarItem
           label="About Argus"
           icon="◎"
-          disabled
+          active={activeSection === "About"}
+          onPress={onAboutPress}
         />
 
         <SidebarItem
           label="Help"
           icon="?"
-          disabled
+          active={activeSection === "Help"}
+          onPress={onHelpPress}
         />
       </View>
 
@@ -382,7 +376,7 @@ function TopBar({
   role: string;
   patient?: boolean;
   admin?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "Settings";
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "Settings" | "About" | "Help";
 
 }) {
   const initial =
@@ -394,7 +388,9 @@ function TopBar({
     : patient
       ? activeSection === "Settings" ? "Settings" : activeSection === "History"
         ? "Screening history"
-        : "Overview"
+        : activeSection === "About" ? "About Argus"
+          : activeSection === "Help" ? "Help and guidance"
+            : "Overview"
       : activeSection === "Screening"
         ? "Retinal screening"
         : activeSection === "History"
@@ -606,7 +602,7 @@ function PatientShell({
   logout: () => Promise<void>;
 }) {
   const [activeSection, setActiveSection] =
-    useState<"Home" | "History" | "Settings">("Home");
+    useState<"Home" | "History" | "Settings" | "About" | "Help">("Home");
 
   const goHome = () => {
     setActiveSection("Home");
@@ -620,6 +616,14 @@ function PatientShell({
     setActiveSection("Settings");
   };
 
+  const goAbout = () => {
+    setActiveSection("About");
+  };
+
+  const goHelp = () => {
+    setActiveSection("Help");
+  };
+
   return (
     <View style={styles.appShell}>
       <PatientSidebar
@@ -627,6 +631,8 @@ function PatientShell({
         onHomePress={goHome}
         onHistoryPress={goHistory}
         onSettingsPress={goSettings}
+        onAboutPress={goAbout}
+        onHelpPress={goHelp}
         onSignOut={() => void logout()}
       />
 
@@ -643,6 +649,10 @@ function PatientShell({
             <ScreeningHistoryScreen />
           ) : activeSection === "Settings" ? (
             <SettingsScreen />
+          ) : activeSection === "About" ? (
+            <PatientInformationScreen page="about" />
+          ) : activeSection === "Help" ? (
+            <PatientInformationScreen page="help" />
           ) : (
             <PatientOverviewScreen />
           )}
