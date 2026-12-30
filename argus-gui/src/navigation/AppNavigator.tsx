@@ -29,6 +29,7 @@ import AdminScreen from "../screens/AdminScreen";
 import RegisterScreen from "../screens/RegisterScreen";
 import SettingsScreen from "../screens/SettingsScreen";
 import PatientInformationScreen from "../screens/PatientInformationScreen";
+import ClinicianInformationScreen from "../screens/ClinicianInformationScreen";
 
 import Logo from "../components/Logo";
 
@@ -150,15 +151,19 @@ function ClinicianSidebar({
   onPatientsPress,
   onAuditLogPress,
   onSettingsPress,
+  onAboutPress,
+  onHelpPress,
   onSignOut,
 }: {
-  activeSection: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Settings";
+  activeSection: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Settings" | "About" | "Help";
   onHomePress: () => void;
   onScreeningPress: () => void;
   onHistoryPress: () => void;
   onPatientsPress: () => void;
   onAuditLogPress: () => void;
   onSettingsPress: () => void;
+  onAboutPress: () => void;
+  onHelpPress: () => void;
   onSignOut: () => void;
 }) {
   return (
@@ -211,6 +216,22 @@ function ClinicianSidebar({
           icon="▤"
           active={activeSection === "Audit"}
           onPress={onAuditLogPress}
+        />
+      </View>
+
+      <View style={styles.navigationSection}>
+        <Text style={styles.navigationLabel}>SUPPORT</Text>
+        <SidebarItem
+          label="About Argus"
+          icon="ⓘ"
+          active={activeSection === "About"}
+          onPress={onAboutPress}
+        />
+        <SidebarItem
+          label="Help"
+          icon="?"
+          active={activeSection === "Help"}
+          onPress={onHelpPress}
         />
       </View>
 
@@ -401,7 +422,11 @@ function TopBar({
               ? "Audit log"
               : activeSection === "Settings"
                 ? "Settings"
-                : "Overview";
+                : activeSection === "About"
+                  ? "About Argus"
+                  : activeSection === "Help"
+                    ? "Help and guidance"
+                    : "Overview";
 
 
   return (
@@ -468,7 +493,7 @@ function ClinicianShell({
   logout: () => Promise<void>;
 }) {
   const [activeSection, setActiveSection] =
-    useState<"Home" | "Screening" | "History" | "Patients" | "Audit" | "Settings">("Home");
+    useState<"Home" | "Screening" | "History" | "Patients" | "Audit" | "Settings" | "About" | "Help">("Home");
 
   // This state is used to pass the selected patient to the ScreeningScreen when navigating from the OverviewScreen. 
   // It allows the clinician to select a patient and then go directly to the screening for that patient.
@@ -499,6 +524,14 @@ function ClinicianShell({
     setActiveSection("Settings");
   };
 
+  const goAbout = () => {
+    setActiveSection("About");
+  };
+
+  const goHelp = () => {
+    setActiveSection("Help");
+  };
+
   const goPatients = () => {
     setActiveSection("Patients");
   };
@@ -517,6 +550,8 @@ function ClinicianShell({
         onPatientsPress={goPatients}
         onAuditLogPress={goAuditLog}
         onSettingsPress={goSettings}
+        onAboutPress={goAbout}
+        onHelpPress={goHelp}
         onSignOut={() => void logout()}
       />
 
@@ -538,6 +573,10 @@ function ClinicianShell({
             <AuditLogScreen onOpenHistory={goHistory} />
           ) : activeSection === "Settings" ? (
             <SettingsScreen />
+          ) : activeSection === "About" ? (
+            <ClinicianInformationScreen page="about" />
+          ) : activeSection === "Help" ? (
+            <ClinicianInformationScreen page="help" />
           ) : (
             <OverviewScreen
               onOpenScreening={goScreening}
