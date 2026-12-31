@@ -30,6 +30,7 @@ import RegisterScreen from "../screens/RegisterScreen";
 import SettingsScreen from "../screens/SettingsScreen";
 import PatientInformationScreen from "../screens/PatientInformationScreen";
 import ClinicianInformationScreen from "../screens/ClinicianInformationScreen";
+import AdminInformationScreen from "../screens/AdminInformationScreen";
 
 import Logo from "../components/Logo";
 
@@ -405,7 +406,10 @@ function TopBar({
 
 
   const pageTitle = admin
-    ? activeSection === "Settings" ? "Settings" : "Clinician management"
+    ? activeSection === "Settings" ? "Settings"
+      : activeSection === "About" ? "About Argus"
+        : activeSection === "Help" ? "Help and guidance"
+          : "Clinician management"
     : patient
       ? activeSection === "Settings" ? "Settings" : activeSection === "History"
         ? "Screening history"
@@ -597,7 +601,7 @@ function ClinicianShell({
  */
 
 function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }) {
-  const [activeSection, setActiveSection] = useState<"Clinicians" | "Settings">("Clinicians");
+  const [activeSection, setActiveSection] = useState<"Clinicians" | "Settings" | "About" | "Help">("Clinicians");
   return (
     <View style={styles.appShell}>
       <View style={styles.sidebar}>
@@ -606,6 +610,11 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
         <View style={styles.navigationSection}>
           <Text style={styles.navigationLabel}>ADMINISTRATION</Text>
           <SidebarItem label="Clinician accounts" icon="♙" active={activeSection === "Clinicians"} onPress={() => setActiveSection("Clinicians")} />
+        </View>
+        <View style={styles.navigationSection}>
+          <Text style={styles.navigationLabel}>SUPPORT</Text>
+          <SidebarItem label="About Argus" icon="ⓘ" active={activeSection === "About"} onPress={() => setActiveSection("About")} />
+          <SidebarItem label="Help" icon="?" active={activeSection === "Help"} onPress={() => setActiveSection("Help")} />
         </View>
         <View style={styles.sidebarSpacer} />
         <View style={styles.navigationSection}>
@@ -619,8 +628,13 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
         </Pressable>
       </View>
       <View style={styles.mainArea}>
-        <TopBar username={user.username} role={user.role} admin activeSection={activeSection === "Settings" ? "Settings" : "Clinicians"} />
-        <View style={styles.contentArea}>{activeSection === "Settings" ? <SettingsScreen /> : <AdminScreen />}</View>
+        <TopBar username={user.username} role={user.role} admin activeSection={activeSection} />
+        <View style={styles.contentArea}>
+          {activeSection === "Settings" ? <SettingsScreen />
+            : activeSection === "About" ? <AdminInformationScreen page="about" />
+              : activeSection === "Help" ? <AdminInformationScreen page="help" />
+                : <AdminScreen />}
+        </View>
       </View>
     </View>
   );
