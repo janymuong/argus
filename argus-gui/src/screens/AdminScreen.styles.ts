@@ -48,4 +48,13 @@ export const styles = StyleSheet.create({
   passwordResetRow: { width: "100%", flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingTop: spacing.sm },
   resetInput: { flex: 1, minHeight: 38, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, backgroundColor: colors.background, color: colors.textPrimary, paddingHorizontal: spacing.sm, fontSize: 11 },
   resetSubmit: { minWidth: 64, minHeight: 36, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.md },
+  accountToolsRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  accountFilterRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  accountFilterChip: { minHeight: 32, paddingHorizontal: spacing.md, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, justifyContent: "center" },
+  accountFilterChipActive: { borderColor: colors.primary, backgroundColor: colors.surfaceMuted },
+  accountFilterText: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
+  accountFilterTextActive: { color: colors.primary },
+  accountExportButton: { minHeight: 34, borderRadius: radii.md, borderWidth: 1, borderColor: colors.primary, paddingHorizontal: spacing.md, alignItems: "center", justifyContent: "center" },
+  accountExportText: { color: colors.primary, fontSize: 10, fontWeight: "800" },
+  accountResultCount: { color: colors.textSecondary, fontSize: 10 },
 });
