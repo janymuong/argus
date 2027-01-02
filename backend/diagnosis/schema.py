@@ -26,7 +26,7 @@ from PIL import Image, UnidentifiedImageError
 from django.utils import timezone
 
 from diagnosis.inference import get_model
-from diagnosis.models import ScreeningAuditEvent, ScreeningRecord, ScreeningSession
+from diagnosis.models import AdminAuditEvent, ScreeningAuditEvent, ScreeningRecord, ScreeningSession
 
 
 logger = logging.getLogger(__name__)
@@ -138,6 +138,25 @@ class PatientAdminPayload:
     success: bool
     message: str
     patient: Optional[PatientAccountType] = None
+
+
+@strawberry.type
+class AdminAuditEventType:
+    id: strawberry.ID
+    action: str
+    actor_username: Optional[str]
+    target_username: str
+    target_role: str
+    details: strawberry.scalars.JSON
+    created_at: datetime
+
+
+def _record_admin_audit(actor, target, action, details=None):
+    """Persist an administrative action without recording credentials or secrets."""
+    AdminAuditEvent.objects.create(
+        actor=actor, target_user=target, target_username=target.username,
+        target_role=target.role, action=action, details=details or {},
+    )
 
 
 @strawberry.type
@@ -399,6 +418,23 @@ class Query:
                 created_at=event.created_at,
             )
             for event in events
+        ]
+
+    @strawberry.field
+    def admin_audit_log(self, info: Info, limit: int = 100) -> List[AdminAuditEventType]:
+        """Return account-management events to administrators only."""
+        admin_user = authenticated_user(info)
+        if admin_user is None or admin_user.role != User.Role.ADMIN:
+            return []
+        safe_limit = max(1, min(int(limit), 200))
+        events = AdminAuditEvent.objects.select_related("actor").order_by("-created_at")[:safe_limit]
+        return [
+            AdminAuditEventType(
+                id=strawberry.ID(str(event.pk)), action=event.action,
+                actor_username=event.actor.username if event.actor else None,
+                target_username=event.target_username, target_role=event.target_role,
+                details=event.details, created_at=event.created_at,
+            ) for event in events
         ]
 
     @strawberry.field
@@ -701,6 +737,7 @@ class Mutation:
 
         clinician.set_password(password)
         clinician.save()
+        _record_admin_audit(admin_user, clinician, AdminAuditEvent.Action.CLINICIAN_CREATED)
 
         return AuthPayload(
             success=True,
@@ -750,6 +787,9 @@ class Mutation:
 
             clinician.is_active = is_active
             clinician.save(update_fields=["is_active"])
+            action = (AdminAuditEvent.Action.CLINICIAN_ACTIVATED if is_active
+                      else AdminAuditEvent.Action.CLINICIAN_DEACTIVATED)
+            _record_admin_audit(admin_user, clinician, action)
 
         status = "activated" if is_active else "deactivated"
         return ClinicianAdminPayload(
@@ -810,6 +850,7 @@ class Mutation:
             outstanding = OutstandingToken.objects.filter(user=clinician)
             for token in outstanding:
                 BlacklistedToken.objects.get_or_create(token=token)
+            _record_admin_audit(admin_user, clinician, AdminAuditEvent.Action.CLINICIAN_PASSWORD_RESET)
 
         return ClinicianAdminPayload(
             success=True,
@@ -841,6 +882,9 @@ class Mutation:
                 return PatientAdminPayload(success=False, message="The patient account could not be found.")
             patient.is_active = is_active
             patient.save(update_fields=["is_active"])
+            action = (AdminAuditEvent.Action.PATIENT_ACTIVATED if is_active
+                      else AdminAuditEvent.Action.PATIENT_DEACTIVATED)
+            _record_admin_audit(admin_user, patient, action)
         status = "activated" if is_active else "deactivated"
         return PatientAdminPayload(
             success=True, message=f"Patient account {status} successfully.",
@@ -875,6 +919,7 @@ class Mutation:
             patient.save(update_fields=["password"])
             for token in OutstandingToken.objects.filter(user=patient):
                 BlacklistedToken.objects.get_or_create(token=token)
+            _record_admin_audit(admin_user, patient, AdminAuditEvent.Action.PATIENT_PASSWORD_RESET)
         return PatientAdminPayload(
             success=True, message=f"Password reset for {patient.username}. They must sign in again.",
             patient=PatientAccountType(id=strawberry.ID(str(patient.pk)), username=patient.username,
