@@ -33,6 +33,7 @@ import SettingsScreen from "../screens/SettingsScreen";
 import PatientInformationScreen from "../screens/PatientInformationScreen";
 import ClinicianInformationScreen from "../screens/ClinicianInformationScreen";
 import AdminInformationScreen from "../screens/AdminInformationScreen";
+import AdminAuditLogScreen from "../screens/AdminAuditLogScreen";
 
 import Logo from "../components/Logo";
 
@@ -400,7 +401,7 @@ function TopBar({
   role: string;
   patient?: boolean;
   admin?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "PatientAccounts" | "Overview" | "Settings" | "About" | "Help";
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "PatientAccounts" | "Overview" | "AdminAudit" | "Settings" | "About" | "Help";
 
 }) {
   const initial =
@@ -411,7 +412,9 @@ function TopBar({
     ? activeSection === "Settings" ? "Settings"
       : activeSection === "About" ? "About Argus"
         : activeSection === "Help" ? "Help and guidance"
-          : activeSection === "PatientAccounts" ? "Patient accounts" : "Clinician management"
+          : activeSection === "PatientAccounts" ? "Patient accounts"
+            : activeSection === "AdminAudit" ? "Account activity"
+              : activeSection === "Overview" ? "Workspace overview" : "Clinician management"
     : patient
       ? activeSection === "Settings" ? "Settings" : activeSection === "History"
         ? "Screening history"
@@ -603,7 +606,7 @@ function ClinicianShell({
  */
 
 function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }) {
-  const [activeSection, setActiveSection] = useState<"Overview" | "Clinicians" | "PatientAccounts" | "Settings" | "About" | "Help">("Overview");
+  const [activeSection, setActiveSection] = useState<"Overview" | "Clinicians" | "PatientAccounts" | "AdminAudit" | "Settings" | "About" | "Help">("Overview");
   return (
     <View style={styles.appShell}>
       <View style={styles.sidebar}>
@@ -614,6 +617,7 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
           <SidebarItem label="Overview" icon="▦" active={activeSection === "Overview"} onPress={() => setActiveSection("Overview")} />
           <SidebarItem label="Clinician accounts" icon="♙" active={activeSection === "Clinicians"} onPress={() => setActiveSection("Clinicians")} />
           <SidebarItem label="Patient accounts" icon="◎" active={activeSection === "PatientAccounts"} onPress={() => setActiveSection("PatientAccounts")} />
+          <SidebarItem label="Account activity" icon="▤" active={activeSection === "AdminAudit"} onPress={() => setActiveSection("AdminAudit")} />
         </View>
         <View style={styles.navigationSection}>
           <Text style={styles.navigationLabel}>SUPPORT</Text>
@@ -639,7 +643,8 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
               : activeSection === "About" ? <AdminInformationScreen page="about" />
                 : activeSection === "Help" ? <AdminInformationScreen page="help" />
                   : activeSection === "PatientAccounts" ? <PatientAccountsScreen />
-                    : <AdminScreen />}
+                    : activeSection === "AdminAudit" ? <AdminAuditLogScreen />
+                      : <AdminScreen />}
         </View>
       </View>
     </View>
