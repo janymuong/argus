@@ -173,3 +173,37 @@ class ScreeningAuditEvent(models.Model):
 
     def __str__(self):
         return f"{self.get_action_display()} ({self.created_at:%Y-%m-%d %H:%M})"
+
+
+class AdminAuditEvent(models.Model):
+    """Append-only audit trail for administrator account-management actions."""
+
+    class Action(models.TextChoices):
+        CLINICIAN_CREATED = "CLINICIAN_CREATED", "Clinician account created"
+        CLINICIAN_ACTIVATED = "CLINICIAN_ACTIVATED", "Clinician account activated"
+        CLINICIAN_DEACTIVATED = "CLINICIAN_DEACTIVATED", "Clinician account deactivated"
+        CLINICIAN_PASSWORD_RESET = "CLINICIAN_PASSWORD_RESET", "Clinician password reset"
+        PATIENT_ACTIVATED = "PATIENT_ACTIVATED", "Patient account activated"
+        PATIENT_DEACTIVATED = "PATIENT_DEACTIVATED", "Patient account deactivated"
+        PATIENT_PASSWORD_RESET = "PATIENT_PASSWORD_RESET", "Patient password reset"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="admin_audit_actions",
+    )
+    target_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="admin_audit_targets",
+    )
+    target_username = models.CharField(max_length=150, db_index=True)
+    target_role = models.CharField(max_length=16)
+    action = models.CharField(max_length=32, choices=Action.choices, db_index=True)
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["-created_at", "action"], name="admin_audit_time_action_idx")]
+
+    def __str__(self):
+        return f"{self.get_action_display()} — {self.target_username}"
