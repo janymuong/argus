@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useAuth } from "../context/AuthContext";
 import { fetchPatientAccounts, PatientAccount, resetPatientPassword, setPatientActive } from "../graphql/admin";
 import { colors } from "../theme/tokens";
@@ -15,6 +15,7 @@ export default function PatientAccountsScreen() {
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
 
   const load = useCallback(async () => {
     if (!accessToken) return;
@@ -33,6 +34,31 @@ export default function PatientAccountsScreen() {
     finally { setBusyId(null); }
   };
 
+  const filteredPatients = useMemo(() => patients.filter((patient) => {
+    if (statusFilter === "ACTIVE") return patient.isActive;
+    if (statusFilter === "INACTIVE") return !patient.isActive;
+    return true;
+  }), [patients, statusFilter]);
+
+  const exportCsv = () => {
+    if (Platform.OS !== "web" || filteredPatients.length === 0) return;
+    const escapeCsv = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = [
+      ["Username", "Email", "Status"],
+      ...filteredPatients.map((patient) => [patient.username, patient.email, patient.isActive ? "Active" : "Inactive"]),
+    ];
+    const csv = rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "argus-patient-accounts.csv";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const reset = async (patient: PatientAccount) => {
     if (!accessToken || busyId) return;
     if (!newPassword) { setError("Enter a new password."); return; }
@@ -47,9 +73,24 @@ export default function PatientAccountsScreen() {
     <View style={styles.listPanel}>
       <View style={styles.listHeading}><View><Text style={styles.panelTitle}>Registered patients</Text><Text style={styles.panelHint}>Up to 200 matching accounts. Search by username or email.</Text></View><Pressable onPress={() => void load()}><Text style={styles.refresh}>Refresh</Text></Pressable></View>
       <TextInput value={search} onChangeText={setSearch} placeholder="Search patient accounts…" placeholderTextColor={colors.textSecondary} autoCapitalize="none" style={styles.input} />
+      <View style={styles.accountToolsRow}>
+        <View style={styles.accountFilterRow}>
+          {(["ALL", "ACTIVE", "INACTIVE"] as const).map((filter) => (
+            <Pressable key={filter} onPress={() => setStatusFilter(filter)} style={[styles.accountFilterChip, statusFilter === filter && styles.accountFilterChipActive]}>
+              <Text style={[styles.accountFilterText, statusFilter === filter && styles.accountFilterTextActive]}>{filter === "ALL" ? "All" : filter === "ACTIVE" ? "Active" : "Inactive"}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {Platform.OS === "web" ? (
+          <Pressable onPress={exportCsv} disabled={filteredPatients.length === 0} style={[styles.accountExportButton, filteredPatients.length === 0 && styles.accessButtonDisabled]}>
+            <Text style={styles.accountExportText}>Export CSV</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <Text style={styles.accountResultCount}>Showing {filteredPatients.length} of {patients.length} loaded accounts · maximum 200 results</Text>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
-      {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.panelHint}>Loading accounts…</Text></View> : patients.length === 0 ? <Text style={styles.empty}>No patient accounts found.</Text> : patients.map(patient => <View key={patient.id} style={styles.clinicianRow}>
+      {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.panelHint}>Loading accounts…</Text></View> : filteredPatients.length === 0 ? <Text style={styles.empty}>{patients.length === 0 ? "No patient accounts found." : "No accounts match this status filter."}</Text> : filteredPatients.map(patient => <View key={patient.id} style={styles.clinicianRow}>
         <View style={styles.avatar}><Text style={styles.avatarText}>{patient.username.slice(0,1).toUpperCase()}</Text></View>
         <View style={styles.clinicianInfo}><Text style={styles.clinicianName}>{patient.username}</Text><Text style={styles.clinicianEmail}>{patient.email || "No email listed"}</Text></View>
         <View style={[styles.statusTag, patient.isActive ? styles.activeTag : styles.inactiveTag]}><Text style={[styles.statusText, patient.isActive ? styles.activeText : styles.inactiveText]}>{patient.isActive ? "ACTIVE" : "INACTIVE"}</Text></View>
