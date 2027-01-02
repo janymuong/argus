@@ -26,6 +26,7 @@ import OverviewScreen from "../screens/OverviewScreen";
 import PatientOverviewScreen from "../screens/PatientOverviewScreen";
 import PatientsScreen from "../screens/PatientsScreen";
 import AdminScreen from "../screens/AdminScreen";
+import PatientAccountsScreen from "../screens/PatientAccountsScreen";
 import RegisterScreen from "../screens/RegisterScreen";
 import SettingsScreen from "../screens/SettingsScreen";
 import PatientInformationScreen from "../screens/PatientInformationScreen";
@@ -398,7 +399,7 @@ function TopBar({
   role: string;
   patient?: boolean;
   admin?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "Settings" | "About" | "Help";
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "PatientAccounts" | "Settings" | "About" | "Help";
 
 }) {
   const initial =
@@ -409,7 +410,7 @@ function TopBar({
     ? activeSection === "Settings" ? "Settings"
       : activeSection === "About" ? "About Argus"
         : activeSection === "Help" ? "Help and guidance"
-          : "Clinician management"
+          : activeSection === "PatientAccounts" ? "Patient accounts" : "Clinician management"
     : patient
       ? activeSection === "Settings" ? "Settings" : activeSection === "History"
         ? "Screening history"
@@ -601,7 +602,7 @@ function ClinicianShell({
  */
 
 function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }) {
-  const [activeSection, setActiveSection] = useState<"Clinicians" | "Settings" | "About" | "Help">("Clinicians");
+  const [activeSection, setActiveSection] = useState<"Clinicians" | "PatientAccounts" | "Settings" | "About" | "Help">("Clinicians");
   return (
     <View style={styles.appShell}>
       <View style={styles.sidebar}>
@@ -610,6 +611,7 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
         <View style={styles.navigationSection}>
           <Text style={styles.navigationLabel}>ADMINISTRATION</Text>
           <SidebarItem label="Clinician accounts" icon="♙" active={activeSection === "Clinicians"} onPress={() => setActiveSection("Clinicians")} />
+          <SidebarItem label="Patient accounts" icon="◎" active={activeSection === "PatientAccounts"} onPress={() => setActiveSection("PatientAccounts")} />
         </View>
         <View style={styles.navigationSection}>
           <Text style={styles.navigationLabel}>SUPPORT</Text>
@@ -633,7 +635,8 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
           {activeSection === "Settings" ? <SettingsScreen />
             : activeSection === "About" ? <AdminInformationScreen page="about" />
               : activeSection === "Help" ? <AdminInformationScreen page="help" />
-                : <AdminScreen />}
+                : activeSection === "PatientAccounts" ? <PatientAccountsScreen />
+                  : <AdminScreen />}
         </View>
       </View>
     </View>
