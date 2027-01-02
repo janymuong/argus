@@ -101,3 +101,33 @@ export async function resetClinicianPassword(
   }>(RESET_CLINICIAN_PASSWORD_MUTATION, { clinicianId, newPassword }, token);
   return data.resetClinicianPassword;
 }
+
+export type PatientAccount = {
+  id: string;
+  username: string;
+  email: string;
+  isActive: boolean;
+};
+
+const PATIENT_ACCOUNTS_QUERY = `query PatientAccounts($search: String) { patientAccounts(search: $search) { id username email isActive } }`;
+const SET_PATIENT_ACTIVE_MUTATION = `mutation SetPatientActive($patientId: ID!, $isActive: Boolean!) { setPatientActive(patientId: $patientId, isActive: $isActive) { success message patient { id username email isActive } } }`;
+const RESET_PATIENT_PASSWORD_MUTATION = `mutation ResetPatientPassword($patientId: ID!, $newPassword: String!) { resetPatientPassword(patientId: $patientId, newPassword: $newPassword) { success message patient { id username email isActive } } }`;
+
+export async function fetchPatientAccounts(token: string, search = ""): Promise<PatientAccount[]> {
+  const data = await request<{ patientAccounts: PatientAccount[] }>(PATIENT_ACCOUNTS_QUERY, { search }, token);
+  return data.patientAccounts ?? [];
+}
+
+export async function setPatientActive(token: string, patientId: string, isActive: boolean) {
+  const data = await request<{ setPatientActive: { success: boolean; message: string; patient: PatientAccount | null } }>(
+    SET_PATIENT_ACTIVE_MUTATION, { patientId, isActive }, token,
+  );
+  return data.setPatientActive;
+}
+
+export async function resetPatientPassword(token: string, patientId: string, newPassword: string) {
+  const data = await request<{ resetPatientPassword: { success: boolean; message: string; patient: PatientAccount | null } }>(
+    RESET_PATIENT_PASSWORD_MUTATION, { patientId, newPassword }, token,
+  );
+  return data.resetPatientPassword;
+}
