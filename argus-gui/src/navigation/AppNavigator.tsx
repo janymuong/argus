@@ -26,6 +26,7 @@ import OverviewScreen from "../screens/OverviewScreen";
 import PatientOverviewScreen from "../screens/PatientOverviewScreen";
 import PatientsScreen from "../screens/PatientsScreen";
 import AdminScreen from "../screens/AdminScreen";
+import AdminOverviewScreen from "../screens/AdminOverviewScreen";
 import PatientAccountsScreen from "../screens/PatientAccountsScreen";
 import RegisterScreen from "../screens/RegisterScreen";
 import SettingsScreen from "../screens/SettingsScreen";
@@ -399,7 +400,7 @@ function TopBar({
   role: string;
   patient?: boolean;
   admin?: boolean;
-  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "PatientAccounts" | "Settings" | "About" | "Help";
+  activeSection?: "Home" | "Screening" | "History" | "Patients" | "Audit" | "Clinicians" | "PatientAccounts" | "Overview" | "Settings" | "About" | "Help";
 
 }) {
   const initial =
@@ -602,7 +603,7 @@ function ClinicianShell({
  */
 
 function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }) {
-  const [activeSection, setActiveSection] = useState<"Clinicians" | "PatientAccounts" | "Settings" | "About" | "Help">("Clinicians");
+  const [activeSection, setActiveSection] = useState<"Overview" | "Clinicians" | "PatientAccounts" | "Settings" | "About" | "Help">("Overview");
   return (
     <View style={styles.appShell}>
       <View style={styles.sidebar}>
@@ -610,6 +611,7 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
         <View style={styles.sidebarDivider} />
         <View style={styles.navigationSection}>
           <Text style={styles.navigationLabel}>ADMINISTRATION</Text>
+          <SidebarItem label="Overview" icon="▦" active={activeSection === "Overview"} onPress={() => setActiveSection("Overview")} />
           <SidebarItem label="Clinician accounts" icon="♙" active={activeSection === "Clinicians"} onPress={() => setActiveSection("Clinicians")} />
           <SidebarItem label="Patient accounts" icon="◎" active={activeSection === "PatientAccounts"} onPress={() => setActiveSection("PatientAccounts")} />
         </View>
@@ -632,11 +634,12 @@ function AdminShell({ user, logout }: { user: any; logout: () => Promise<void> }
       <View style={styles.mainArea}>
         <TopBar username={user.username} role={user.role} admin activeSection={activeSection} />
         <View style={styles.contentArea}>
-          {activeSection === "Settings" ? <SettingsScreen />
-            : activeSection === "About" ? <AdminInformationScreen page="about" />
-              : activeSection === "Help" ? <AdminInformationScreen page="help" />
-                : activeSection === "PatientAccounts" ? <PatientAccountsScreen />
-                  : <AdminScreen />}
+          {activeSection === "Overview" ? <AdminOverviewScreen onOpenClinicians={() => setActiveSection("Clinicians")} onOpenPatients={() => setActiveSection("PatientAccounts")} />
+            : activeSection === "Settings" ? <SettingsScreen />
+              : activeSection === "About" ? <AdminInformationScreen page="about" />
+                : activeSection === "Help" ? <AdminInformationScreen page="help" />
+                  : activeSection === "PatientAccounts" ? <PatientAccountsScreen />
+                    : <AdminScreen />}
         </View>
       </View>
     </View>
