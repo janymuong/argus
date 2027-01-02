@@ -126,6 +126,21 @@ class ClinicianAdminPayload:
 
 
 @strawberry.type
+class PatientAccountType:
+    id: strawberry.ID
+    username: str
+    email: str
+    is_active: bool
+
+
+@strawberry.type
+class PatientAdminPayload:
+    success: bool
+    message: str
+    patient: Optional[PatientAccountType] = None
+
+
+@strawberry.type
 class AuthPayload:
     success: bool
     message: str
@@ -404,6 +419,24 @@ class Query:
                 is_active=clinician.is_active,
             )
             for clinician in clinicians
+        ]
+
+    @strawberry.field
+    def patient_accounts(self, info: Info, search: Optional[str] = None) -> List[PatientAccountType]:
+        """List active and inactive patient accounts for administrators only."""
+        admin_user = authenticated_user(info)
+        if admin_user is None or admin_user.role != User.Role.ADMIN:
+            return []
+        patients = User.objects.filter(role=User.Role.PATIENT)
+        term = (search or "").strip()
+        if term:
+            patients = patients.filter(Q(username__icontains=term) | Q(email__icontains=term))
+        return [
+            PatientAccountType(
+                id=strawberry.ID(str(patient.pk)), username=patient.username,
+                email=patient.email, is_active=patient.is_active,
+            )
+            for patient in patients.order_by("username")[:200]
         ]
 
     @strawberry.field
@@ -787,6 +820,65 @@ class Mutation:
                 email=clinician.email,
                 is_active=clinician.is_active,
             ),
+        )
+
+    @strawberry.mutation
+    def set_patient_active(self, info: Info, patient_id: strawberry.ID, is_active: bool) -> PatientAdminPayload:
+        """Activate or deactivate a patient account. Administrators only."""
+        admin_user = authenticated_user(info)
+        if admin_user is None:
+            return PatientAdminPayload(success=False, message="Authentication required.")
+        if admin_user.role != User.Role.ADMIN:
+            return PatientAdminPayload(success=False, message="Only administrators can manage patient accounts.")
+        try:
+            patient_pk = int(patient_id)
+        except (TypeError, ValueError):
+            return PatientAdminPayload(success=False, message="The patient account could not be found.")
+        with transaction.atomic():
+            try:
+                patient = User.objects.select_for_update().get(pk=patient_pk, role=User.Role.PATIENT)
+            except User.DoesNotExist:
+                return PatientAdminPayload(success=False, message="The patient account could not be found.")
+            patient.is_active = is_active
+            patient.save(update_fields=["is_active"])
+        status = "activated" if is_active else "deactivated"
+        return PatientAdminPayload(
+            success=True, message=f"Patient account {status} successfully.",
+            patient=PatientAccountType(id=strawberry.ID(str(patient.pk)), username=patient.username,
+                email=patient.email, is_active=patient.is_active),
+        )
+
+    @strawberry.mutation
+    def reset_patient_password(self, info: Info, patient_id: strawberry.ID, new_password: str) -> PatientAdminPayload:
+        """Reset a patient password and revoke existing refresh tokens."""
+        admin_user = authenticated_user(info)
+        if admin_user is None:
+            return PatientAdminPayload(success=False, message="Authentication required.")
+        if admin_user.role != User.Role.ADMIN:
+            return PatientAdminPayload(success=False, message="Only administrators can reset patient passwords.")
+        if not new_password:
+            return PatientAdminPayload(success=False, message="A new password is required.")
+        try:
+            patient_pk = int(patient_id)
+        except (TypeError, ValueError):
+            return PatientAdminPayload(success=False, message="The patient account could not be found.")
+        with transaction.atomic():
+            try:
+                patient = User.objects.select_for_update().get(pk=patient_pk, role=User.Role.PATIENT)
+            except User.DoesNotExist:
+                return PatientAdminPayload(success=False, message="The patient account could not be found.")
+            try:
+                validate_password(new_password, user=patient)
+            except ValidationError as exc:
+                return PatientAdminPayload(success=False, message=" ".join(exc.messages))
+            patient.set_password(new_password)
+            patient.save(update_fields=["password"])
+            for token in OutstandingToken.objects.filter(user=patient):
+                BlacklistedToken.objects.get_or_create(token=token)
+        return PatientAdminPayload(
+            success=True, message=f"Password reset for {patient.username}. They must sign in again.",
+            patient=PatientAccountType(id=strawberry.ID(str(patient.pk)), username=patient.username,
+                email=patient.email, is_active=patient.is_active),
         )
 
     @strawberry.mutation
